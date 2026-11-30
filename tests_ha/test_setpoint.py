@@ -19,6 +19,10 @@ class SetpointTests(unittest.IsolatedAsyncioTestCase):
         self.hass = contract.HomeAssistant(self.temp.name)
         self.hass.config_entries = contract.ConfigEntries(self.hass, {})
         self.hass.config.units = contract.METRIC_SYSTEM
+        await self.hass.config_entries.async_initialize()
+        contract.manager_module.dr.async_setup(self.hass)
+        await contract.manager_module.dr.async_load(self.hass, load_empty=True)
+        await contract.manager_module.er.async_load(self.hass, load_empty=True)
         entry = SimpleNamespace(data={"mode": "control"}, entry_id="setpoint-test")
         self.manager = contract.manager_module.HeatZoneManager(self.hass, entry)
         self.manager.engine.put_zone(
@@ -132,3 +136,16 @@ class SetpointTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(0.02)
         self.assertEqual(self.climate.native_target_temperature, 23)
         self.assertIsNone(self.manager._unsub_sync)
+
+    async def test_confirmed_counters_survive_real_store_without_restoring_an_output(self):
+        self.fake.advance(60)
+        await self.manager.runner.cycle(60)
+        await self.manager.async_stop()
+        restored = contract.manager_module.HeatZoneManager(self.hass, self.manager.entry)
+        await restored.async_load()
+        state = restored.engine.controllers["a"].state
+        self.assertEqual((state.heating_seconds, state.cycles), (60, 1))
+        self.assertIsNone(state.opened)
+        self.assertIsNone(state.lease_deadline)
+        self.assertIsNone(restored.engine.valve_statistics["a"].observed_at)
+        await restored.async_stop()

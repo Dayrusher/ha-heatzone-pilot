@@ -388,8 +388,28 @@ export const TEXT = {
     noHistory:
       "Für eine Kurve werden mindestens zwei Messpunkte benötigt. In der Simulation kannst du Werte ändern und Zeit vorspulen.",
     recent: "Aktueller Verlauf seit dem Start",
+    period: "Zeitraum",
+    period_1h: "Letzte Stunde",
+    period_12h: "Letzte 12 Stunden",
+    period_24h: "Letzte 24 Stunden",
+    period_7d: "Letzte 7 Tage",
+    period_week: "Kalenderwoche",
+    period_30d: "Letzte 30 Tage",
+    period_month: "Kalendermonat",
+    period_custom: "Eigener Zeitraum",
+    previousPeriod: "Vorheriger Zeitraum",
+    nextPeriod: "Nächster Zeitraum",
+    refreshHistory: "Aktualisieren",
+    historyFrom: "Von",
+    historyTo: "Bis",
+    chartHelp:
+      "Werte mit der Maus, per Antippen oder mit den Pfeiltasten anzeigen.",
+    historyRangeInvalid:
+      "Bitte einen gültigen Zeitraum bis jetzt mit höchstens 93 Tagen auswählen.",
+    historyUnavailable:
+      "HA-Verlauf ist nicht verfügbar. History/Recorder und die Aufzeichnung dieser Entitäten prüfen.",
     recorder:
-      "Die nativen HA-Entitäten werden vom vorhandenen Recorder gespeichert, sofern sie dort nicht ausgeschlossen sind. Ältere Verläufe sind über die HA-Verlaufsansicht verfügbar.",
+      "Echte Verläufe stammen aus dem vorhandenen HA-Recorder. Sichtbar sind nur gespeicherte, noch aufbewahrte Daten; 30 Tage Auswahl verlängert die Aufbewahrung nicht. Die Simulation zeigt nur ihre Sitzung. Kalender und Uhrzeiten verwenden die lokale Browserzeit.",
     pendingText:
       "Noch nicht geprüft: 24h-Timer, Timerverlängerung ohne Relaisimpuls, Neustartverhalten, ST1820-Offset und Displayanzeige.",
     docsText:
@@ -563,8 +583,28 @@ export const TEXT = {
     noHistory:
       "At least two samples are needed. In simulation, change values and advance time.",
     recent: "Recent history since startup",
+    period: "Period",
+    period_1h: "Last hour",
+    period_12h: "Last 12 hours",
+    period_24h: "Last 24 hours",
+    period_7d: "Last 7 days",
+    period_week: "Calendar week",
+    period_30d: "Last 30 days",
+    period_month: "Calendar month",
+    period_custom: "Custom period",
+    previousPeriod: "Previous period",
+    nextPeriod: "Next period",
+    refreshHistory: "Refresh",
+    historyFrom: "From",
+    historyTo: "To",
+    chartHelp:
+      "Inspect values with the mouse, by tapping, or using the arrow keys.",
+    historyRangeInvalid:
+      "Choose a valid period ending no later than now and spanning at most 93 days.",
+    historyUnavailable:
+      "HA history is unavailable. Check History/Recorder and recording of these entities.",
     recorder:
-      "Native HA entities are recorded by the existing Recorder unless excluded. Older history is available through Home Assistant's History view.",
+      "Real history comes from the existing HA Recorder and only includes retained recordings. Selecting 30 days does not extend retention. Simulation shows its current session. Calendars and times use the browser's local time zone.",
     pendingText:
       "Not yet verified: 24h timer, renewal without relay impulse, restart behavior, ST1820 offset and display.",
     docsText:
@@ -592,7 +632,7 @@ export const TEXT = {
   },
 };
 
-export function chart(samples, lang = "de") {
+export function chart(samples, lang = "de", bounds = null) {
   if (!Array.isArray(samples) || samples.length < 2) return "";
   const values = samples
     .flatMap((s) => [s.temperature, s.target, s.wall])
@@ -600,8 +640,8 @@ export function chart(samples, lang = "de") {
   if (!values.length) return "";
   const low = Math.floor(Math.min(...values) - 0.5),
     high = Math.ceil(Math.max(...values) + 0.5);
-  const t0 = samples[0].time,
-    span = Math.max(1, samples.at(-1).time - t0);
+  const t0 = bounds?.start ?? samples[0].time,
+    span = Math.max(1, (bounds?.end ?? samples.at(-1).time) - t0);
   const x = (t) => 45 + (710 * (t - t0)) / span;
   const y = (v) => 175 - (145 * (v - low)) / Math.max(1, high - low);
   const path = (key) => {
@@ -613,7 +653,10 @@ export function chart(samples, lang = "de") {
           pen = false;
           return "";
         }
-        const part = `${pen ? "L" : "M"}${x(s.time).toFixed(1)},${y(v).toFixed(1)}`;
+        const part =
+          pen && key === "target"
+            ? `H${x(s.time).toFixed(1)} V${y(v).toFixed(1)}`
+            : `${pen ? "L" : "M"}${x(s.time).toFixed(1)},${y(v).toFixed(1)}`;
         pen = true;
         return part;
       })
@@ -623,10 +666,28 @@ export function chart(samples, lang = "de") {
     const v = low + ((high - low) * i) / 4;
     return `<line x1="45" x2="755" y1="${y(v)}" y2="${y(v)}" stroke="currentColor" opacity=".12"/><text x="37" y="${y(v) + 4}" text-anchor="end">${v.toFixed(1)}°</text>`;
   }).join("");
-  return `<svg viewBox="0 0 780 220" role="img" aria-label="${lang === "en" ? "Temperature history" : "Temperaturverlauf"}">
-    <g fill="currentColor" font-size="11">${ticks}<text x="45" y="204">0</text><text x="755" y="204" text-anchor="end">${duration(span)}</text></g>
+  const timeTicks = Array.from({ length: 5 }, (_, i) => {
+    const time = t0 + (span * i) / 4;
+    const text = bounds
+      ? new Date(time * 1000).toLocaleString(
+          lang,
+          span > 86400
+            ? {
+                day: "2-digit",
+                month: "2-digit",
+                hour: "2-digit",
+                minute: "2-digit",
+              }
+            : { hour: "2-digit", minute: "2-digit" },
+        )
+      : duration(time - t0);
+    return `<text x="${x(time)}" y="204" text-anchor="${i === 0 ? "start" : i === 4 ? "end" : "middle"}">${esc(text)}</text>`;
+  }).join("");
+  return `<svg viewBox="0 0 780 220" data-low="${low}" data-high="${high}" role="img" aria-label="${lang === "en" ? "Temperature history" : "Temperaturverlauf"}">
+    <g fill="currentColor" font-size="11">${ticks}${timeTicks}</g>
     <path d="${path("wall")}" fill="none" stroke="var(--hz-wall, #8a94a6)" stroke-width="1.5"/>
     <path d="${path("target")}" fill="none" stroke="var(--hz-target, #c68a27)" stroke-width="2" stroke-dasharray="5 4"/>
     <path d="${path("temperature")}" fill="none" stroke="var(--primary-color, #4d70e8)" stroke-width="2.5"/>
+    ${["temperature", "target", "wall"].map((key) => `<circle data-point="${key}" r="4" fill="var(--${key === "temperature" ? "primary-color" : `hz-${key}`})" stroke="var(--card-background-color, #fff)" stroke-width="2" style="display:none"/>`).join("")}
   </svg>`;
 }

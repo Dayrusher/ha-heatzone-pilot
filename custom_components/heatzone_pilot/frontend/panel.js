@@ -7,6 +7,13 @@ import {
   chart,
   errorText,
 } from "./model.js";
+import {
+  HISTORY_PERIODS,
+  historyRange,
+  mergeHistory,
+  nearestSample,
+  reduceHistory,
+} from "./history.js";
 
 const ISSUE_TYPES = [
   "reference_partial",
@@ -60,6 +67,25 @@ export class HeatZonePilotPanel extends HTMLElement {
     this._error = "";
     this._busy = false;
     this._selected = "";
+    this._historyPeriod = "24h";
+    this._historyOffset = 0;
+    this._historySequence = 0;
+    this._historyData = null;
+    this._historyLoading = "";
+    this._historyCustom = {};
+    this.shadowRoot.addEventListener("pointermove", (e) =>
+      this._chartPointer(e),
+    );
+    this.shadowRoot.addEventListener("pointerdown", (e) =>
+      this._chartPointer(e),
+    );
+    this.shadowRoot.addEventListener("pointerout", (e) => {
+      if (
+        e.target.closest?.(".history-chart") &&
+        !e.relatedTarget?.closest?.(".history-chart")
+      )
+        this._hideChartPoint();
+    });
     this.shadowRoot.addEventListener("click", (e) => this._click(e));
     this.shadowRoot.addEventListener("change", (e) => {
       if (e.target.name === "language") {
@@ -69,13 +95,41 @@ export class HeatZonePilotPanel extends HTMLElement {
       if (e.target.name === "selectedZone") {
         this._selected = e.target.value;
         this._render();
+        if (this._page === "history") this._loadHistory(true);
+      }
+      if (e.target.name === "historyPeriod") {
+        this._historyPeriod = e.target.value;
+        this._historyOffset = 0;
+        this._render();
+        this._loadHistory(true);
+      }
+      if (e.target.name === "historyStart" || e.target.name === "historyEnd") {
+        this._historyCustom[
+          e.target.name === "historyStart" ? "start" : "end"
+        ] = e.target.value;
+        this._loadHistory(true);
       }
     });
     this.shadowRoot.addEventListener("submit", (e) => {
       e.preventDefault();
     });
     this.shadowRoot.addEventListener("keydown", (e) => {
+      if (
+        e.target.matches?.(".history-chart") &&
+        ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)
+      ) {
+        e.preventDefault();
+        const last = (this._plot?.samples.length ?? 0) - 1;
+        const index =
+          e.key === "Home"
+            ? 0
+            : e.key === "End"
+              ? last
+              : (this._chartIndex ?? 0) + (e.key === "ArrowLeft" ? -1 : 1);
+        this._showChartPoint(Math.max(0, Math.min(last, index)));
+      }
       if (e.key === "Escape" && this._dialog) this._close();
+      else if (e.key === "Escape") this._hideChartPoint();
       if (e.key === "Tab" && this._dialog) {
         const elements = [
           ...this.shadowRoot.querySelectorAll(
@@ -115,6 +169,7 @@ export class HeatZonePilotPanel extends HTMLElement {
   }
   disconnectedCallback() {
     clearInterval(this._timer);
+    this._historySequence++;
   }
   t(key) {
     return TEXT[this._lang][key] ?? key;
@@ -147,6 +202,7 @@ export class HeatZonePilotPanel extends HTMLElement {
     } finally {
       this._busy = false;
       if (this.isConnected) this._render();
+      if (this.isConnected && this._page === "history") this._loadHistory();
     }
   }
   _button(action, text, options = "") {
@@ -187,6 +243,14 @@ export class HeatZonePilotPanel extends HTMLElement {
         this.shadowRoot
           .querySelector('.dialog input:not([type="checkbox"]), .dialog button')
           ?.focus({ preventScroll: true }),
+      );
+    if (
+      this._page === "history" &&
+      this._chartActive &&
+      this._plot?.samples.length
+    )
+      this._showChartPoint(
+        nearestSample(this._plot.samples, this._chartHoverTime),
       );
   }
   _content() {
@@ -302,8 +366,8 @@ export class HeatZonePilotPanel extends HTMLElement {
       ["sync", this.l(z.sync.status)],
       ["pendingTarget", temperature(z.sync.pending)],
       ["failedTarget", temperature(z.sync.failed_target)],
-      ["hours", this._state.simulation ? duration(s.heating_seconds) : "—"],
-      ["cycles", this._state.simulation ? s.cycles : "—"],
+      ["hours", duration(s.heating_seconds)],
+      ["cycles", s.cycles],
     ];
     return `<div class="section-head"><h1>${esc(this.t("live"))}</h1>${this._zonePicker()}</div>${this._simulationTools()}${this._actorNote(z.config)}
       <div class="live-grid"><section class="card"><div class="card-top"><h2>${esc(z.config.name)}</h2><span class="badge">${esc(z.config.polarity)}</span></div>
@@ -320,11 +384,199 @@ export class HeatZonePilotPanel extends HTMLElement {
       : `<p class="subtle">${esc(this.t("noEvents"))}</p>`;
   }
   _history() {
-    const z = this.zone,
-      svg = chart(z.history, this._lang);
+    const z = this.zone;
+    const key = this._historyKey();
+    let data = this._historyData?.key === key ? this._historyData : null;
+    if (this._state.simulation) {
+      const now = Date.now() / 1000;
+      const bounds = historyRange(
+        this._historyPeriod,
+        this._historyOffset,
+        now,
+        this._historyCustom,
+      );
+      const anchor = now - this._state.now;
+      data = bounds
+        ? {
+            ...bounds,
+            samples: z.history
+              .map((s) => ({ ...s, time: anchor + s.time }))
+              .filter((s) => s.time >= bounds.start && s.time <= bounds.end),
+          }
+        : null;
+    }
+    this._plot = data;
+    const svg = data
+      ? chart(reduceHistory(data.samples), this._lang, data)
+      : "";
+    const period = this._historyPeriod ?? "24h";
+    const controls = `<div class="history-controls">${this._select(
+      "historyPeriod",
+      this.t("period"),
+      period,
+      HISTORY_PERIODS.map((value) => ({
+        value,
+        label: this.t(`period_${value}`),
+      })),
+    )}<div class="actions">${this._button("history:previous", this.t("previousPeriod"), period === "custom" ? "disabled" : "")}${this._button("history:next", this.t("nextPeriod"), period === "custom" || !this._historyOffset ? "disabled" : "")}${this._button("history:refresh", this.t("refreshHistory"))}</div></div>`;
+    const custom =
+      period === "custom"
+        ? `<div class="history-controls">${this._field("historyStart", this.t("historyFrom"), this._historyCustom.start ?? "", { type: "datetime-local" })}${this._field("historyEnd", this.t("historyTo"), this._historyCustom.end ?? "", { type: "datetime-local" })}</div>`
+        : "";
+    const message =
+      this._historyLoading === key
+        ? this.t("loading")
+        : data?.error === "range"
+          ? this.t("historyRangeInvalid")
+          : data?.error
+            ? this.t("historyUnavailable")
+            : this.t("noHistory");
     return `<div class="section-head"><h1>${esc(this.t("history"))}</h1>${this._zonePicker()}</div>${this._simulationTools()}
-      <section class="card"><h2>${esc(z.config.name)}</h2><p class="subtle">${esc(this.t("recent"))}</p>${svg || `<p>${esc(this.t("noHistory"))}</p>`}
+      <section class="card"><h2>${esc(z.config.name)}</h2>${controls}${custom}<p class="subtle">${Number.isFinite(data?.start) ? esc(`${new Date(data.start * 1000).toLocaleString(this._lang)} – ${new Date(data.end * 1000).toLocaleString(this._lang)}`) : ""}</p>
+      ${svg ? `<div class="history-chart" tabindex="0" role="group" aria-label="${esc(this.t("chartHelp"))}">${svg}<div class="chart-crosshair" hidden></div><div class="chart-tooltip" role="status" hidden></div></div><p class="subtle">${esc(this.t("chartHelp"))}</p>` : `<p role="status">${esc(message)}</p>`}
       <div class="legend"><span class="control-line">${esc(this.t("actual"))}</span><span class="target-line">${esc(this.t("target"))}</span><span class="wall-line">${esc(this.t("wall"))}</span></div><p class="subtle">${esc(this.t("recorder"))}</p></section>`;
+  }
+  _historyKey() {
+    return JSON.stringify([
+      this.zone?.config.id,
+      this._historyPeriod ?? "24h",
+      this._historyOffset ?? 0,
+      this._historyCustom ?? {},
+    ]);
+  }
+  async _loadHistory(force = false) {
+    if (
+      !this._hass ||
+      !this.zone ||
+      this._state.simulation ||
+      this._page !== "history"
+    )
+      return;
+    const key = this._historyKey();
+    if (
+      !force &&
+      (this._historyLoading === key ||
+        (this._historyData?.key === key &&
+          Date.now() - this._historyData.loadedAt < 60000))
+    )
+      return;
+    const bounds = historyRange(
+      this._historyPeriod,
+      this._historyOffset,
+      Date.now() / 1000,
+      this._historyCustom,
+    );
+    const entities = this.zone.history_entities ?? {};
+    const sequence = ++this._historySequence;
+    this._historyLoading = key;
+    this._render();
+    try {
+      if (!bounds) throw Error("range");
+      if (!this._state.history_available || !Object.keys(entities).length)
+        throw Error("history");
+      const result = await this._hass.callWS({
+        type: "history/history_during_period",
+        start_time: new Date(bounds.start * 1000).toISOString(),
+        end_time: new Date(bounds.end * 1000).toISOString(),
+        entity_ids: Object.values(entities).map((e) => e.entity_id),
+        include_start_time_state: true,
+        significant_changes_only: false,
+        minimal_response: false,
+        no_attributes: false,
+      });
+      if (sequence !== this._historySequence) return;
+      this._historyData = {
+        ...bounds,
+        key,
+        samples: mergeHistory(result, entities, bounds.start, bounds.end),
+        loadedAt: Date.now(),
+      };
+    } catch (error) {
+      if (sequence !== this._historySequence) return;
+      this._historyData = {
+        ...(bounds ?? {}),
+        key,
+        samples: [],
+        error: error.message === "range" ? "range" : "history",
+        loadedAt: Date.now(),
+      };
+    } finally {
+      if (sequence === this._historySequence) {
+        this._historyLoading = "";
+        if (this.isConnected) this._render();
+      }
+    }
+  }
+  _chartPointer(event) {
+    const wrapper = event.target.closest?.(".history-chart");
+    if (!wrapper || !this._plot?.samples.length) return;
+    const rect = wrapper.querySelector("svg").getBoundingClientRect();
+    this._chartPointerY = event.clientY - wrapper.getBoundingClientRect().top;
+    const ratio = Math.max(
+      0,
+      Math.min(
+        1,
+        (((event.clientX - rect.left) / rect.width) * 780 - 45) / 710,
+      ),
+    );
+    this._showChartPoint(
+      nearestSample(
+        this._plot.samples,
+        this._plot.start + ratio * (this._plot.end - this._plot.start),
+      ),
+    );
+  }
+  _showChartPoint(index) {
+    const wrapper = this.shadowRoot.querySelector(".history-chart");
+    const sample = this._plot?.samples[index];
+    if (!wrapper || !sample) return;
+    this._chartIndex = index;
+    this._chartActive = true;
+    this._chartHoverTime = sample.time;
+    const x =
+      45 +
+      (710 * (sample.time - this._plot.start)) /
+        (this._plot.end - this._plot.start);
+    const crosshair = wrapper.querySelector(".chart-crosshair"),
+      tooltip = wrapper.querySelector(".chart-tooltip"),
+      svg = wrapper.querySelector("svg");
+    crosshair.hidden = tooltip.hidden = false;
+    crosshair.style.left = `${(x / 780) * 100}%`;
+    tooltip.style.left = `${Math.max(0, Math.min(wrapper.clientWidth - Math.min(230, wrapper.clientWidth), (x / 780) * wrapper.clientWidth + (x > 390 ? -240 : 12)))}px`;
+    tooltip.style.top = `${Math.max(8, Math.min(wrapper.clientHeight - 150, (this._chartPointerY ?? 0) + 10))}px`;
+    tooltip.innerHTML = `<strong>${esc(new Date(sample.time * 1000).toLocaleString(this._lang))}</strong>${[
+      ["temperature", "actual", "control-line"],
+      ["target", "target", "target-line"],
+      ["wall", "wall", "wall-line"],
+    ]
+      .map(
+        ([key, title, css]) =>
+          `<div><span class="${css}">${esc(this.t(title))}</span><b>${temperature(sample[key])}</b></div>`,
+      )
+      .join("")}`;
+    const low = Number(svg.dataset.low),
+      high = Number(svg.dataset.high);
+    for (const key of ["temperature", "target", "wall"]) {
+      const point = wrapper.querySelector(`[data-point="${key}"]`);
+      point.style.display =
+        typeof sample[key] === "number" && Number.isFinite(sample[key])
+          ? ""
+          : "none";
+      point.setAttribute("cx", x);
+      point.setAttribute(
+        "cy",
+        175 - (145 * ((sample[key] ?? low) - low)) / Math.max(1, high - low),
+      );
+    }
+  }
+  _hideChartPoint() {
+    this._chartActive = false;
+    const wrapper = this.shadowRoot.querySelector(".history-chart");
+    if (!wrapper) return;
+    wrapper.querySelector(".chart-crosshair").hidden = true;
+    wrapper.querySelector(".chart-tooltip").hidden = true;
+    for (const point of wrapper.querySelectorAll("[data-point]"))
+      point.style.display = "none";
   }
   _notifications() {
     const n = this._state.notifications;
@@ -591,6 +843,14 @@ export class HeatZonePilotPanel extends HTMLElement {
     const button = event.target.closest("button[data-action]");
     if (!button || button.disabled || this._busy) return;
     const action = button.dataset.action;
+    if (action.startsWith("history:")) {
+      if (action === "history:previous") this._historyOffset--;
+      if (action === "history:next")
+        this._historyOffset = Math.min(0, this._historyOffset + 1);
+      this._render();
+      await this._loadHistory(true);
+      return;
+    }
     if (action === "menu") {
       this.dispatchEvent(
         new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }),
@@ -609,6 +869,7 @@ export class HeatZonePilotPanel extends HTMLElement {
     if (action.startsWith("page:")) {
       this._page = action.split(":")[1];
       this._render();
+      if (this._page === "history") await this._loadHistory();
       return;
     }
     if (action === "add" || action.startsWith("edit:")) {

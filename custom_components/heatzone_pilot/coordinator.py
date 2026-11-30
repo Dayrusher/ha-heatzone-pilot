@@ -11,6 +11,7 @@ from homeassistant.components import persistent_notification
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     async_call_later,
@@ -67,6 +68,7 @@ class HeatZoneManager:
         self._state_task = None
         self._unsub_stop = None
         self._unsub_sync = None
+        self._last_statistics_save = 0
 
     async def _save_control(self):
         await self.store.async_save(self.engine.export())
@@ -145,6 +147,9 @@ class HeatZoneManager:
             if self._stopped:
                 return
             await self._evaluate(self._clock_now())
+            if not self.engine.simulation and self.engine.now - self._last_statistics_save >= 60:
+                self.store.async_delay_save(self.engine.export, 2)
+                self._last_statistics_save = self.engine.now
             self._schedule_sync()
             await self._flush_notifications()
             async_dispatcher_send(self.hass, SIGNAL_UPDATE)
@@ -232,6 +237,19 @@ class HeatZoneManager:
 
     def snapshot(self):
         result = self.engine.snapshot()
+        registry = er.async_get(self.hass)
+        result["history_available"] = {"history", "recorder"} <= self.hass.config.components
+        for zone in result["zones"]:
+            zid = zone["config"]["id"]
+            zone["history_entities"] = {}
+            for key, sensor in (("temperature", "temperature"), ("target", "target"), ("wall", "wall")):
+                entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{zid}_{sensor}")
+                state = self.hass.states.get(entity_id) if entity_id else None
+                if entity_id:
+                    zone["history_entities"][key] = {
+                        "entity_id": entity_id,
+                        "unit": state.attributes.get("unit_of_measurement", "°C") if state else "°C",
+                    }
         result["catalog"] = (
             self.adapter.catalog()
             if not self.engine.simulation

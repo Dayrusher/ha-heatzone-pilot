@@ -33,5 +33,26 @@
         "control": "Active control — valves and wall thermostats"
       }
     }
+  },
+  "entity": {
+    "binary_sensor": {
+      "problem": {
+        "name": "Problem"
+      },
+      "valve_open": {
+        "name": "Valve open"
+      }
+    },
+    "sensor": {
+      "filtered": {
+        "name": "Smoothed control temperature"
+      },
+      "deviation": {
+        "name": "Control deviation"
+      },
+      "blocked": {
+        "name": "Switching lock remaining"
+      }
+    }
   }
 }

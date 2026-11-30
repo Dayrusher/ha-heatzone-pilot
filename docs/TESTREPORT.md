@@ -1,26 +1,28 @@
-# Prüfprotokoll — HeatZone Pilot 0.3.0b3
+# Prüfprotokoll — HeatZone Pilot 0.3.0b4
 
 Stand: 30.11.2026. Ergebnis: aktiver Steuerungs- und Geräteprotokollpfad implementiert und mit emulierten Geräten geprüft. Keine Installation auf dem persönlichen Home Assistant und keine Hardwareabnahme.
 
 ## Automatisierte Prüfungen
 
+Neu in 0.3.0b4 geprüft: fünf zusätzliche native Entitäten, gültiger Referenzrückfall ohne Problemstatus, unbekannter Ventilzustand bei fehlender Rückmeldung, Temperaturdifferenz als HA-Delta, reale Zähler für NC/NO, fehlgeschlagene Befehle ohne Phantomzyklen und gespeicherte Summen ohne restaurierten Ausgang. Hinzu kommen Zeiträume, Kalendergrenzen, Datenlücken, Einheitenumrechnung, Kurvenreduktion, Wertebox und Schutz vor verspäteten Antworten einer zuvor gewählten Zone. Der echte Core-Systemtest verwendet jetzt zusätzlich History/Recorder mit eigener SQLite-Datei und prüft die authentifizierte komprimierte Verlaufsantwort. Die Browserprüfung des lokalen Simulators bestätigt Zeitraumwahl und sichtbare Wertebox.
+
 | Prüfung | Umgebung | Ergebnis |
 | --- | --- | --- |
-| Fachlogik, Ausfall-/Grenzfälle, Simulator, Geräteprotokoll und Paketierung | Python 3.12.14, unittest | 115 bestanden |
-| Isolierte HA-Adapter-Vertragstests | Python 3.14.2, HA Core 2026.11.3, unittest | 36 bestanden |
-| Frontendmodell, Texte, aktive/passive Bedienrechte und Basis-Rendering | Node, node:test | 17 bestanden |
+| Fachlogik, Ausfall-/Grenzfälle, Simulator, Geräteprotokoll und Paketierung | Python 3.12.14, unittest | 124 bestanden |
+| Isolierte HA-Adapter-Vertragstests | Python 3.14.2, HA Core 2026.11.3, unittest | 42 bestanden |
+| Frontendmodell, Texte, aktive/passive Bedienrechte und Basis-Rendering | Node, node:test | 25 bestanden |
 | Echter Core, installiertes ZIP, HTTP-/WebSocket-/Entitätslebenszyklus | Python 3.14.2, HA Core 2026.11.3, Windows, Loopback | Erstinstallation und separater Neustart bestanden |
 | Python-Lint und Format | Ruff 0.17.6 | bestanden |
 | JavaScript-/CSS-Format | Prettier 3.7.4 | bestanden |
 | Python-Syntax | compileall | bestanden |
 
-Insgesamt 168 Einzeltests und zwei zusätzliche Core-Systemabläufe bestanden. Der aktive Pfad ist kein bloßer deaktivierter Platzhalter mehr: derselbe ActiveRunner und derselbe ShellyProtocol werden vom HA-Manager verwendet und von den Tests über eine unabhängige RPC-Geräteemulation ausgeführt.
+Insgesamt 191 Einzeltests und zwei zusätzliche Core-Systemabläufe bestanden. Der aktive Pfad ist kein bloßer deaktivierter Platzhalter mehr: derselbe ActiveRunner und derselbe ShellyProtocol werden vom HA-Manager verwendet und von den Tests über eine unabhängige RPC-Geräteemulation ausgeführt.
 
 ## Geprüfte Geräteabläufe
 
-Neu in 0.3.0b3: verzögerte Sollwert-Bestätigung ohne Echo, frischer Wandwert vor dem Schreiben, fehlende Bestätigung mit anhaltender Fehleranzeige, Übernahme abweichender Wandwerte und Abbruch ohne Nachholen nach Verbindungsverlust. Die HA-Tests prüfen beide Richtungen über dieselbe native Climate-Entität, die separat sichtbare Anforderung, den Fristbeginn bei altem regulärem Prüflauf, sofortige Fehlerveröffentlichung, Ereignisbündelung und Abbau des Zusatz-Timers. Eine weitere Prüfung verwendet den echten HA-Timer und bestätigt ohne regulären 30-Sekunden-Prüflauf.
+Seit 0.3.0b3: verzögerte Sollwert-Bestätigung ohne Echo, frischer Wandwert vor dem Schreiben, fehlende Bestätigung mit anhaltender Fehleranzeige, Übernahme abweichender Wandwerte und Abbruch ohne Nachholen nach Verbindungsverlust. Die HA-Tests prüfen beide Richtungen über dieselbe native Climate-Entität, die separat sichtbare Anforderung, den Fristbeginn bei altem regulärem Prüflauf, sofortige Fehlerveröffentlichung, Ereignisbündelung und Abbau des Zusatz-Timers. Eine weitere Prüfung verwendet den echten HA-Timer und bestätigt ohne regulären 30-Sekunden-Prüflauf.
 
-29 der Python-Tests prüfen das Geräteprotokoll und aktive Ausführung. Die Emulation implementiert eigene Ausgangszustände, Timer, Gerätezeit, verzögerte Temperaturberichte, Wand-Sollwerte, Konfiguration und KVS. Sie importiert weder Controller noch Home Assistant.
+32 der Python-Tests prüfen das Geräteprotokoll und aktive Ausführung. Die Emulation implementiert eigene Ausgangszustände, Timer, Gerätezeit, verzögerte Temperaturberichte, Wand-Sollwerte, Konfiguration und KVS. Sie importiert weder Controller noch Home Assistant.
 
 - NC und NO: korrekter Relaiszustand, lokale Freigabe und selbstständiger modellierter Ablauf ohne weiteren Controlleraufruf.
 - Verlängerung desselben Ausgangszustands ohne zusätzlichen Relaiswechsel; Schließen und bestätigtes Löschen eines Flip-back-Timers.
@@ -38,7 +40,7 @@ Neu in 0.3.0b3: verzögerte Sollwert-Bestätigung ohne Echo, frischer Wandwert v
 
 ## Home-Assistant-Vertragstests
 
-Die 36 HA-Tests verwenden echte Klassen aus HA Core für Config-Flow, Entitäten, Store und WebSocket-Anbindung. Sie prüfen unter anderem Administratorpflicht, Validierung, Lebenszyklus, fehlerhaften Panelstart, Asset-Registrierung, passiven Modus und echte Store-Dateirundläufe ohne restaurierte offene Ausgänge oder Leases. Der zusätzliche Test beendet den Manager während eines laufenden Vorgangs und prüft, dass auch danach eingereihte Benachrichtigungsaufgaben zuverlässig beendet werden.
+Die 42 HA-Tests verwenden echte Klassen aus HA Core für Config-Flow, Entitäten, Store und WebSocket-Anbindung. Sie prüfen unter anderem Administratorpflicht, Validierung, Lebenszyklus, fehlerhaften Panelstart, Asset-Registrierung, passiven Modus und echte Store-Dateirundläufe ohne restaurierte offene Ausgänge oder Leases. Der zusätzliche Test beendet den Manager während eines laufenden Vorgangs und prüft, dass auch danach eingereihte Benachrichtigungsaufgaben zuverlässig beendet werden.
 
 Neu geprüft sind außerdem: leere aktive Einrichtung ohne einen Geräteaufruf; Wiederverwendung der bestehenden offiziellen Shelly-Verbindung; Sperre von Schreibzugriffen im passiven Transport; Ablehnung fremder RPC-Methoden und nicht verfügbarer Entitäten. Ein HA-Manager-Vertragstest führt aktive Sollwertänderung und Sommerbetrieb gegen die RPC-Emulation aus.
 
@@ -54,13 +56,13 @@ Grenzen dieser isolierten Vertragstests: kein laufender HA-Server, keine echte S
 
 Dabei wurde der veraltete Geräteverwaltungsaufruf gefunden und durch die auf den Integrationseintrag begrenzte aktuelle Suche ersetzt. Ein eigener HA-Stopp-Listener ergänzt den Entladepfad.
 
-Grenzen: Shelly, Bluetooth und Hardwareerkennung werden im minimalen Core-Test ausdrücklich nicht gestartet und an der Abhängigkeitsgrenze ersetzt. Der Systemtest prüft den Simulationsmodus mit echten Core-Subsystemen, keinen vollständigen nativen Shelly-Stack. Unbeteiligte Standardintegrationen sind ausgelassen. Windows erfordert den beschriebenen Bluetooth-Importersatz; dies ist kein Test einer unterstützten produktiven Windows-HA-Installation. Die GitHub-Workflows führen diese Prüfungen zusätzlich unter Linux aus. Der tatsächliche Stand jedes Commits ist unter https://github.com/handyday9-dotcom/ha-heatzone-pilot/actions sichtbar; lokale Ergebnisse ersetzen keinen erfolgreichen GitHub-Lauf.
+Grenzen: Shelly, Bluetooth und Hardwareerkennung werden im minimalen Core-Test ausdrücklich nicht gestartet und an der Abhängigkeitsgrenze ersetzt. Der Systemtest prüft den Simulationsmodus mit echten Core-Subsystemen, keinen vollständigen nativen Shelly-Stack. Unbeteiligte Standardintegrationen sind ausgelassen. Windows erfordert den beschriebenen Bluetooth-Importersatz; dies ist kein Test einer unterstützten produktiven Windows-HA-Installation. Die GitHub-Workflows führen diese Prüfungen zusätzlich unter Linux aus. Der tatsächliche Stand jedes Commits ist unter https://github.com/Dayrusher/ha-heatzone-pilot/actions sichtbar; lokale Ergebnisse ersetzen keinen erfolgreichen GitHub-Lauf.
 
 ## Mehrtägiger Test und Coverage
 
 Der reproduzierbare Test `python tools/run_scenarios.py --output testlauf.json` verarbeitet sieben virtuelle Zonen über sieben simulierte Tage in Minutenschritten: 70.567 Zonenbewertungen, NC/NO, Referenz- und ST1820-Betrieb, veraltete Meldungen, Temperatur-/Aktorausfälle, 30 Stunden Steuerungspause, Sommerbetrieb, deaktivierte Zone und ein Neustart. Die geprüften Invarianten bestanden. Dieser lange Test betrifft die Fachlogik; er ist kein siebentägiger Hardwarelauf und kein validiertes thermisches Gebäudemodell.
 
-Coverage 7.18.0 misst 92 % Anweisungsabdeckung über core.py, engine.py, notifications.py, synchronization.py, hardware.py und active.py zusammen (911 Anweisungen). Diese Zahl gilt ausschließlich für diese HA-unabhängigen Module. Die HA-Adapter und das Frontend sind darin nicht enthalten.
+Coverage 7.18.0 misst 93 % Anweisungsabdeckung über core.py, engine.py, notifications.py, synchronization.py, hardware.py, active.py und statistics.py zusammen (969 Anweisungen). Diese Zahl gilt ausschließlich für diese HA-unabhängigen Module. Die HA-Adapter und das Frontend sind darin nicht enthalten.
 
 ## Oberfläche
 

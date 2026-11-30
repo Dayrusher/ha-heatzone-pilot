@@ -125,6 +125,50 @@ class ActiveTests(unittest.IsolatedAsyncioTestCase):
         runner = ActiveRunner(engine, fake, CheckedTransport(fake, hardware.DeviceError), save)
         return fake, engine, runner, save
 
+    async def test_real_counters_follow_confirmed_openings_for_nc_and_no(self):
+        for polarity in ("NC", "NO"):
+            fake, engine, runner, _ = self.make(
+                DeviceEmulator(polarity=polarity), polarity=polarity, min_on=0, min_off=0
+            )
+            await runner.cycle(0)
+            self.assertEqual(engine.controllers["a"].state.cycles, 1)
+            fake.advance(30)
+            await runner.cycle(30)
+            self.assertEqual(engine.controllers["a"].state.heating_seconds, 30)
+            fake.raw = 25
+            fake.advance(30)
+            await runner.cycle(60)
+            state = engine.controllers["a"].state
+            self.assertFalse(state.opened)
+            self.assertEqual((state.heating_seconds, state.cycles), (60, 1))
+
+    async def test_failed_opening_does_not_increment_real_counters(self):
+        fake, engine, runner, _ = self.make()
+        fake.discard_timer = True
+        await runner.cycle(0)
+        await runner.cycle(30)
+        state = engine.controllers["a"].state
+        self.assertEqual((state.heating_seconds, state.cycles), (0, 0))
+
+    async def test_offline_interval_is_not_counted_and_expiry_caps_known_duration(self):
+        fake, engine, runner, _ = self.make()
+        await runner.cycle(0)
+        fake.actor_online = False
+        fake.advance(30)
+        await runner.cycle(30)
+        fake.actor_online = True
+        fake.advance(970)
+        await runner.cycle(1000)
+        self.assertEqual(engine.controllers["a"].state.heating_seconds, 0)
+        fake.advance(30)
+        await runner.cycle(1030)
+        self.assertEqual(engine.controllers["a"].state.heating_seconds, 30)
+        deadline = engine.controllers["a"].state.lease_deadline
+        engine.summer = True
+        fake.advance(deadline + 100 - 1030)
+        await runner.cycle(deadline + 100)
+        self.assertEqual(engine.controllers["a"].state.heating_seconds, deadline - 1000)
+
     async def test_first_command_requires_confirmed_output_and_timer(self):
         fake, engine, runner, _ = self.make()
         await runner.cycle(0)

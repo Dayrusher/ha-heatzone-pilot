@@ -12,7 +12,7 @@ from .const import DOMAIN, PANEL_PATH, VERSION
 from .coordinator import HeatZoneManager
 from .websocket import async_register
 
-PLATFORMS = [Platform.CLIMATE, Platform.SENSOR, Platform.SWITCH]
+PLATFORMS = [Platform.CLIMATE, Platform.SENSOR, Platform.BINARY_SENSOR, Platform.SWITCH]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 

@@ -33,5 +33,26 @@
         "control": "Aktive Regelung — Ventile und Wandthermostate"
       }
     }
+  },
+  "entity": {
+    "binary_sensor": {
+      "problem": {
+        "name": "Störung"
+      },
+      "valve_open": {
+        "name": "Ventil offen"
+      }
+    },
+    "sensor": {
+      "filtered": {
+        "name": "Geglättete Regeltemperatur"
+      },
+      "deviation": {
+        "name": "Regelabweichung"
+      },
+      "blocked": {
+        "name": "Schaltsperre verbleibend"
+      }
+    }
   }
 }

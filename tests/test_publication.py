@@ -17,7 +17,7 @@ from set_version import set_version
 
 class PublicationTests(unittest.TestCase):
     def test_release_has_matching_repository_and_beta_metadata(self):
-        result = check(repository="handyday9-dotcom/ha-heatzone-pilot")
+        result = check(repository="Dayrusher/ha-heatzone-pilot")
         self.assertEqual(result["tag"], "v" + result["version"])
         self.assertIn(result["prerelease"], ("true", "false"))
 

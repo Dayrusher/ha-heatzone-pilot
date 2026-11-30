@@ -1,6 +1,6 @@
 # GitHub, HACS und Updates
 
-Repository: https://github.com/handyday9-dotcom/ha-heatzone-pilot
+Repository: https://github.com/Dayrusher/ha-heatzone-pilot
 
 ## Was veröffentlicht wird
 

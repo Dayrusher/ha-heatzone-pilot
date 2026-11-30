@@ -20,6 +20,7 @@ from .core import (
 )
 from .hardware import Calibration
 from .notifications import NotificationConfig, NotificationPolicy
+from .statistics import ValveStatistics
 from .synchronization import SetpointSync
 
 
@@ -32,6 +33,7 @@ class Engine:
         self.controls_allowed = simulation or control
         self.calibrations: dict[str, Calibration] = {}
         self.executions: dict[str, dict] = {}
+        self.valve_statistics: dict[str, ValveStatistics] = {}
         self.zones: dict[str, ZoneConfig] = {}
         self.controllers: dict[str, Controller] = {}
         self.sync: dict[str, SetpointSync] = {}
@@ -63,6 +65,11 @@ class Engine:
         # Never restore output states, leases, a pending command, or sensor values.
         return {
             "schema": 1,
+            **(
+                {"statistics": {zid: stats.export() for zid, stats in self.valve_statistics.items()}}
+                if not self.simulation
+                else {}
+            ),
             "calibrations": {zid: calibration.export() for zid, calibration in self.calibrations.items()},
             "zones": [z.to_dict() for z in self.zones.values()],
             "summer": self.summer,
@@ -99,6 +106,13 @@ class Engine:
             staged.sync[z.id].target = controller.state.target
             staged.inputs[z.id]["target"] = controller.state.target
         staged.summer, staged.notifications = summer, notifications
+        if not self.simulation:
+            statistics = data.get("statistics", {})
+            if not isinstance(statistics, dict):
+                raise ValidationError("statistics_storage")
+            for zid in staged.zones:
+                staged.valve_statistics[zid] = ValveStatistics.restore(statistics.get(zid, {}))
+                staged.mirror_statistics(zid)
         calibrations = data.get("calibrations", {})
         if not isinstance(calibrations, dict):
             raise ValidationError("calibration_storage")
@@ -122,6 +136,11 @@ class Engine:
         if z.id in self.calibrations and self.calibrations[z.id].thermostat != z.thermostat:
             del self.calibrations[z.id]
         if existing:
+            if not self.simulation and (existing.config.actuator, existing.config.polarity) != (
+                z.actuator,
+                z.polarity,
+            ):
+                self.valve_statistics[z.id].observe(None, self.now)
             existing.config = z
             existing.set_target(max(z.min_target, min(z.max_target, existing.state.target)))
             if changed:
@@ -132,6 +151,8 @@ class Engine:
                     self.inputs[z.id]["target"] = existing.state.target
         else:
             self.controllers[z.id] = Controller(z)
+            if not self.simulation:
+                self.valve_statistics[z.id] = ValveStatistics()
             if self.control:
                 self.controllers[z.id].state.opened = None
                 self.controllers[z.id].state.relay = None
@@ -166,6 +187,7 @@ class Engine:
             self._last_reason,
             self.calibrations,
             self.executions,
+            self.valve_statistics,
         ):
             mapping.pop(zone_id, None)
         self.policy.remove_zone(zone_id)
@@ -284,6 +306,7 @@ class Engine:
                     if state.relay is not None
                     else None
                 )
+                self.observe_valve(zid, state.opened if inp.get("actuator_online") else None, now)
             if state.reason != self._last_reason.get(zid):
                 self.event(zid, state.reason)
                 self._last_reason[zid] = state.reason
@@ -302,7 +325,16 @@ class Engine:
             else:
                 hist.append(sample)
 
-    def notify_zone(self, zid, last_renewed):
+    def observe_valve(self, zid, opened, now, deadline=None):
+        if not self.simulation:
+            self.valve_statistics[zid].observe(opened, now, deadline)
+            self.mirror_statistics(zid)
+
+    def mirror_statistics(self, zid):
+        stats, state = self.valve_statistics[zid], self.controllers[zid].state
+        state.heating_seconds, state.cycles = stats.heating_seconds, stats.cycles
+
+    def zone_issues(self, zid):
         state, inp = self.controllers[zid].state, self.inputs[zid]
         issues = set()
         if state.temperature.issue:
@@ -311,6 +343,11 @@ class Engine:
             issues.add("actuator_unavailable")
         if self.sync[zid].status not in ("initializing", "synchronized", "device_changed", "pending"):
             issues.add("sync_error")
+        return issues
+
+    def notify_zone(self, zid, last_renewed):
+        inp = self.inputs[zid]
+        issues = self.zone_issues(zid)
         if not inp.get("local_timeout", True):
             self._fault_lease_start.pop(zid, None)
         elif issues & {"no_temperature", "actuator_unavailable"}:

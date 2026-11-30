@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0b4 — 30.11.2026
+
+- Fünf neue Raum-Entitäten: Störung, Ventil offen, geglättete Regeltemperatur, Regelabweichung und verbleibende Schaltsperre.
+- Bestätigungsbasierte Öffnungsdauer und Öffnungszyklen im Echtbetrieb, mit dauerhaft gespeicherten Summen und ohne nachgerechnete Ausfallzeiten.
+- Interaktive Verläufe mit Zeiträumen, Kalenderwoche/-monat, Vor-/Zurück, eigener Datumsauswahl und Wertebox für Maus, Touch und Tastatur.
+- Bestehende HA-History-/Recorder-Anbindung lesen, Datenlücken erhalten und verspätete Antworten für inzwischen gewechselte Zonen verwerfen.
+- Neue Entitäten und echte Recorder-Abfrage in getrenntem HA Core geprüft; [Anleitung](docs/ENTITIES-AND-HISTORY.md) ergänzt. Keine Änderung an einer persönlichen HA-Installation.
+
 ## 0.3.0b3 — 30.11.2026
 
 - Sollwert vor dem Schreiben direkt am ST1820 lesen; bestätigten und angeforderten Wert getrennt anzeigen.

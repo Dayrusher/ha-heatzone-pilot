@@ -6,6 +6,19 @@ from homeassistant.const import EntityCategory, UnitOfPower, UnitOfTemperature, 
 from .entity import ZoneEntity, setup_dynamic
 
 SENSORS = {
+    "filtered": (
+        None,
+        SensorDeviceClass.TEMPERATURE,
+        UnitOfTemperature.CELSIUS,
+        SensorStateClass.MEASUREMENT,
+    ),
+    "deviation": (
+        None,
+        SensorDeviceClass.TEMPERATURE_DELTA,
+        UnitOfTemperature.CELSIUS,
+        SensorStateClass.MEASUREMENT,
+    ),
+    "blocked": (None, SensorDeviceClass.DURATION, UnitOfTime.SECONDS, SensorStateClass.MEASUREMENT),
     "power": (
         "Leistungsaufnahme der Antriebe",
         SensorDeviceClass.POWER,
@@ -76,6 +89,9 @@ class ZoneSensor(ZoneEntity, SensorEntity):
             self._attr_native_unit_of_measurement,
             self._attr_state_class,
         ) = SENSORS[key]
+        if key in ("filtered", "deviation", "blocked"):
+            del self._attr_name
+            self._attr_translation_key = key
         if key in ("reason", "sync", "lease"):
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
@@ -91,10 +107,16 @@ class ZoneSensor(ZoneEntity, SensorEntity):
             return s.temperature.reference_mean
         if self.key == "target":
             return s.target
+        if self.key == "filtered":
+            return s.filtered
+        if self.key == "deviation":
+            return round(s.target - s.filtered, 3) if s.filtered is not None else None
+        if self.key == "blocked":
+            return round(s.blocked_seconds) if s.last_evaluated is not None else None
         if self.key == "heating_hours":
-            return round(s.heating_seconds / 3600, 5) if self.manager.engine.simulation else None
+            return round(s.heating_seconds / 3600, 5)
         if self.key == "cycles":
-            return s.cycles if self.manager.engine.simulation else None
+            return s.cycles
         if self.key == "lease":
             return (
                 round(max(0, s.lease_deadline - self.manager.engine.now))

@@ -460,6 +460,81 @@ dd {
   font-size: 11px;
   margin: 12px 0 22px;
 }
+.history-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  margin: 16px 0;
+}
+.history-controls .field {
+  flex: 1;
+  min-width: 180px;
+}
+.history-chart {
+  position: relative;
+  margin-top: 20px;
+  touch-action: pan-y;
+}
+.history-chart svg {
+  margin-top: 0;
+}
+.history-chart:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 4px;
+}
+.chart-crosshair {
+  position: absolute;
+  top: 13.6%;
+  bottom: 20.4%;
+  border-left: 1px dashed var(--primary-text-color, #777);
+  pointer-events: none;
+}
+.chart-tooltip {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  width: 230px;
+  max-width: 100%;
+  padding: 12px;
+  border: 1px solid var(--divider-color, #777);
+  border-radius: 9px;
+  background: var(--card-background-color, #fff);
+  color: var(--primary-text-color, #202735);
+  box-shadow: 0 3px 14px #0004;
+  font-size: 12px;
+  pointer-events: none;
+}
+.chart-tooltip[hidden],
+.chart-crosshair[hidden] {
+  display: none;
+}
+.chart-tooltip strong {
+  display: block;
+  margin-bottom: 10px;
+}
+.chart-tooltip div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+}
+.chart-tooltip span:before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 6px;
+  background: var(--hz-accent, #4d70e8);
+}
+.chart-tooltip .target-line:before {
+  background: var(--hz-target);
+}
+.chart-tooltip .wall-line:before {
+  background: var(--hz-wall);
+}
 .legend span:before {
   display: inline-block;
   content: "";

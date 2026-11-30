@@ -1,0 +1,142 @@
+// History is read through Home Assistant's existing authenticated History API.
+export const HISTORY_PERIODS = [
+  "1h",
+  "12h",
+  "24h",
+  "7d",
+  "week",
+  "30d",
+  "month",
+  "custom",
+];
+
+export function historyRange(
+  period = "24h",
+  offset = 0,
+  now = Date.now() / 1000,
+  custom = {},
+) {
+  let start, end;
+  if (period === "custom") {
+    start = new Date(custom.start).getTime() / 1000;
+    end = new Date(custom.end).getTime() / 1000;
+  } else if (period === "week" || period === "month") {
+    const date = new Date(now * 1000);
+    date.setHours(0, 0, 0, 0);
+    if (period === "week") {
+      date.setDate(date.getDate() - ((date.getDay() + 6) % 7) + offset * 7);
+      start = date.getTime() / 1000;
+      date.setDate(date.getDate() + 7);
+    } else {
+      date.setDate(1);
+      date.setMonth(date.getMonth() + offset);
+      start = date.getTime() / 1000;
+      date.setMonth(date.getMonth() + 1);
+    }
+    end = Math.min(now, date.getTime() / 1000);
+  } else {
+    const span = {
+      "1h": 3600,
+      "12h": 43200,
+      "24h": 86400,
+      "7d": 604800,
+      "30d": 2592000,
+    }[period];
+    if (!span) return null;
+    end = now + offset * span;
+    start = end - span;
+  }
+  if (
+    !Number.isFinite(start) ||
+    !Number.isFinite(end) ||
+    end <= start ||
+    end > now + 1 ||
+    end - start > 93 * 86400
+  )
+    return null;
+  return { start, end };
+}
+
+export function mergeHistory(result, entities, start, end) {
+  const events = [];
+  for (const [key, entity] of Object.entries(entities)) {
+    for (const row of result?.[entity.entity_id] ?? []) {
+      const stamp = row.lu ?? row.last_updated ?? row.last_changed;
+      const time = typeof stamp === "number" ? stamp : Date.parse(stamp) / 1000;
+      const raw = row.s ?? row.state;
+      const unit =
+        (row.a ?? row.attributes)?.unit_of_measurement ?? entity.unit;
+      let value =
+        (typeof raw === "string" && raw.trim() !== "") ||
+        typeof raw === "number"
+          ? Number(raw)
+          : NaN;
+      if (Number.isFinite(value)) {
+        if (unit === "°F") value = (value - 32) / 1.8;
+        else if (unit === "K") value -= 273.15;
+      } else value = null;
+      if (Number.isFinite(time) && time <= end)
+        events.push({ time, key, value });
+    }
+  }
+  if (!events.length) return [];
+  events.sort((a, b) => a.time - b.time);
+  const values = { temperature: null, target: null, wall: null };
+  const samples = [{ time: start, ...values }];
+  for (const event of events) {
+    values[event.key] = event.value;
+    const sample = { time: Math.max(start, event.time), ...values };
+    if (samples.at(-1).time === sample.time)
+      samples[samples.length - 1] = sample;
+    else samples.push(sample);
+  }
+  if (samples.at(-1).time < end) samples.push({ time: end, ...values });
+  return samples;
+}
+
+export function nearestSample(samples, time) {
+  if (!samples.length) return -1;
+  let low = 0,
+    high = samples.length - 1;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (samples[middle].time < time) low = middle + 1;
+    else high = middle;
+  }
+  return low > 0 &&
+    Math.abs(samples[low - 1].time - time) <= Math.abs(samples[low].time - time)
+    ? low - 1
+    : low;
+}
+
+export function reduceHistory(samples, buckets = 600) {
+  if (samples.length <= buckets * 2) return samples;
+  const selected = new Set([0, samples.length - 1]);
+  const stride = Math.ceil(samples.length / buckets);
+  for (let begin = 0; begin < samples.length; begin += stride) {
+    const end = Math.min(samples.length, begin + stride);
+    selected.add(begin);
+    selected.add(end - 1);
+    for (const key of ["temperature", "target", "wall"]) {
+      let min = null,
+        max = null,
+        firstGap = null,
+        lastGap = null;
+      for (let i = begin; i < end; i++) {
+        if (
+          typeof samples[i][key] !== "number" ||
+          !Number.isFinite(samples[i][key])
+        ) {
+          firstGap ??= i;
+          lastGap = i;
+        } else {
+          if (min === null || samples[i][key] < samples[min][key]) min = i;
+          if (max === null || samples[i][key] > samples[max][key]) max = i;
+        }
+      }
+      for (const index of [min, max, firstGap, lastGap])
+        if (index !== null) selected.add(index);
+    }
+  }
+  return [...selected].sort((a, b) => a - b).map((i) => samples[i]);
+}

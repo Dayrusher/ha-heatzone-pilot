@@ -56,6 +56,98 @@ test("pending and failed setpoints remain separate from the confirmed temperatur
   assert.doesNotMatch(html, /Bestätigung ausstehend/);
 });
 
+test("history requests follow registered entities and ignore a late response for another zone", async () => {
+  const view = panel("control");
+  view._page = "history";
+  view._historyPeriod = "1h";
+  view._historyOffset = 0;
+  view._historySequence = 0;
+  view._render = () => {};
+  view._state.history_available = true;
+  const first = view._state.zones[0];
+  first.history_entities = {
+    temperature: { entity_id: "sensor.renamed_a", unit: "°C" },
+  };
+  view._state.zones.push({
+    ...first,
+    config: { id: "b", name: "B" },
+    history_entities: {
+      temperature: { entity_id: "sensor.renamed_b", unit: "°C" },
+    },
+  });
+  const pending = [];
+  view._hass = {
+    callWS: (message) =>
+      new Promise((resolve) => pending.push({ message, resolve })),
+  };
+  const old = view._loadHistory(true);
+  view._selected = "b";
+  const current = view._loadHistory(true);
+  assert.deepEqual(pending[1].message.entity_ids, ["sensor.renamed_b"]);
+  assert.equal(pending[0].message.type, "history/history_during_period");
+  pending[1].resolve({
+    "sensor.renamed_b": [{ s: "23", lu: Date.now() / 1000 - 1, a: {} }],
+  });
+  await current;
+  pending[0].resolve({
+    "sensor.renamed_a": [{ s: "19", lu: Date.now() / 1000 - 1, a: {} }],
+  });
+  await old;
+  assert.equal(view._historyData.key, view._historyKey());
+  assert.equal(view._historyData.samples.at(-1).temperature, 23);
+});
+
+test("chart pointer shows timestamp and values, clamps tooltip and hides missing markers", () => {
+  const view = panel("control");
+  const tooltip = { style: {}, hidden: true },
+    line = { style: {}, hidden: true };
+  const points = Object.fromEntries(
+    ["temperature", "target", "wall"].map((key) => [
+      key,
+      { style: {}, setAttribute() {} },
+    ]),
+  );
+  const svg = {
+    dataset: { low: "19", high: "24" },
+    getBoundingClientRect: () => ({ left: 0, width: 1000 }),
+  };
+  const wrapper = {
+    clientWidth: 1000,
+    clientHeight: 300,
+    getBoundingClientRect: () => ({ top: 0 }),
+    querySelector: (selector) =>
+      selector === "svg"
+        ? svg
+        : selector === ".chart-tooltip"
+          ? tooltip
+          : selector === ".chart-crosshair"
+            ? line
+            : points[selector.match(/data-point="([^"]+)"/)[1]],
+    querySelectorAll: () => Object.values(points),
+  };
+  view.shadowRoot = { querySelector: () => wrapper };
+  view._plot = {
+    start: 0,
+    end: 100,
+    samples: [
+      { time: 0, temperature: 20, target: 21, wall: 22 },
+      { time: 100, temperature: 23, target: 21, wall: null },
+    ],
+  };
+  view._chartPointer({
+    clientX: 950,
+    clientY: 180,
+    target: { closest: () => wrapper },
+  });
+  assert.equal(tooltip.hidden, false);
+  assert.match(tooltip.innerHTML, /23.0 °C/);
+  assert.match(tooltip.innerHTML, /21.0 °C/);
+  assert.equal(points.wall.style.display, "none");
+  assert.ok(parseFloat(tooltip.style.left) <= 770);
+  view._hideChartPoint();
+  assert.equal(tooltip.hidden, true);
+});
+
 test("generic actuators disclose missing device timeout and hide unsupported timer controls", () => {
   const view = panel("control");
   const config = {

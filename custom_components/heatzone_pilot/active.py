@@ -26,6 +26,7 @@ class ActiveRunner:
             async with asyncio.timeout(10):
                 await self.actuator.prepare(config)
                 observed = await self.actuator.actor_status(config)
+            engine.observe_valve(zid, observed.opened, now, state.lease_deadline)
             if state.opened != observed.opened and state.last_evaluated is not None:
                 state.last_transition = now
             if (
@@ -64,6 +65,7 @@ class ActiveRunner:
             if zid in self.faults:
                 engine.executions[zid].update(status="error", issue=self.faults[zid]["issue"])
         except (DeviceError, TimeoutError) as error:
+            engine.observe_valve(zid, None, now)
             data["actuator_online"] = False
             engine.executions[zid] = {"status": "error", "issue": str(error) or "device_command_failed"}
         self.wall_readings.pop(zid, None)
@@ -191,6 +193,10 @@ class ActiveRunner:
         await asyncio.gather(*(self.apply(zid, before[zid], now) for zid in list(engine.zones)))
         # Replace any optimistic curve sample by the final confirmed outcome.
         for zid, controller in engine.controllers.items():
+            data = engine.inputs[zid]
+            state = controller.state
+            valid = data.get("actuator_online") and engine.executions[zid].get("status") != "error"
+            engine.observe_valve(zid, state.opened if valid else None, now, state.lease_deadline)
             engine.notify_zone(zid, before[zid].last_renewed)
             if engine.history[zid]:
                 engine.history[zid][-1]["opened"] = controller.state.opened

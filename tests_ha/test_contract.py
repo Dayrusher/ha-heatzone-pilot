@@ -48,6 +48,10 @@ class HaContractTests(unittest.IsolatedAsyncioTestCase):
         self.hass = HomeAssistant(self.temp.name)
         self.hass.config_entries = ConfigEntries(self.hass, {})
         self.hass.config.units = METRIC_SYSTEM
+        await self.hass.config_entries.async_initialize()
+        manager_module.dr.async_setup(self.hass)
+        await manager_module.dr.async_load(self.hass, load_empty=True)
+        await manager_module.er.async_load(self.hass, load_empty=True)
 
     async def asyncTearDown(self):
         await self.hass.async_stop(force=True)

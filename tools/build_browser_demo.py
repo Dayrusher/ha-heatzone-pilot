@@ -14,14 +14,19 @@ def build(output):
     # The HA sidebar menu has no purpose in a standalone browser window.
     css += "\n.menu { display: none; }\n"
     model = (FRONTEND / "model.js").read_text(encoding="utf-8")
+    history = (FRONTEND / "history.js").read_text(encoding="utf-8")
     panel = (FRONTEND / "panel.js").read_text(encoding="utf-8")
     simulator = (ROOT / "browser/simulator.js").read_text(encoding="utf-8")
-    panel, imports = re.subn(r'\Aimport \{.*?\} from "\./model.js";\s*', "", panel, count=1, flags=re.S)
-    assert imports == 1
+    panel, imports = re.subn(
+        r'^import \{.*?\} from "\./(?:model|history).js";\s*', "", panel, flags=re.S | re.M
+    )
+    assert imports == 2
     stylesheet = '<link rel="stylesheet" href="${new URL("panel.css", import.meta.url).href}">'
     assert panel.count(stylesheet) == 1
     panel = panel.replace(stylesheet, "<style>${OFFLINE_CSS}</style>")
-    script = "\n".join(re.sub(r"^export ", "", part, flags=re.M) for part in (simulator, model, panel))
+    script = "\n".join(
+        re.sub(r"^export ", "", part, flags=re.M) for part in (simulator, history, model, panel)
+    )
     script = "const OFFLINE_CSS = " + json.dumps(css, ensure_ascii=False) + ";\n" + script
     script += """
 const offlineSimulator = new BrowserSimulator();

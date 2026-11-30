@@ -14,6 +14,7 @@ import json
 import logging
 import sys
 import types
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 from zipfile import ZipFile
@@ -141,6 +142,8 @@ async def scenario(args):
         "frontend": {},
         "config": {},
         "system_log": {},
+        "recorder": {"db_url": f"sqlite:///{(directory / 'history.db').as_posix()}", "commit_interval": 1},
+        "history": {},
     }
     base = f"http://127.0.0.1:{args.port}"
     report = {
@@ -240,6 +243,51 @@ async def scenario(args):
                         "native climate service changes setpoint",
                     )
                     state = await admin.command("get")
+                    from homeassistant.components.recorder import get_instance
+
+                    await wait_for(
+                        hass,
+                        lambda: len(hass.states.async_all("binary_sensor")) == 2,
+                        "native problem and valve binary sensors added",
+                    )
+                    valve = next(
+                        s
+                        for s in hass.states.async_all("binary_sensor")
+                        if s.attributes.get("device_class") == "opening"
+                    )
+                    assert valve.state == "on", valve
+                    assert state["history_available"]
+                    entities = state["zones"][0]["history_entities"]
+                    assert set(entities) == {"temperature", "target", "wall"}
+                    from homeassistant.helpers import entity_registry as er
+
+                    registry = er.async_get(hass)
+                    for key in ("filtered", "deviation", "blocked"):
+                        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"system_a_{key}")
+                        native = hass.states.get(entity_id)
+                        assert native is not None and native.state not in ("unknown", "unavailable"), (
+                            key,
+                            native,
+                        )
+                        assert native.attributes["friendly_name"] != "Systemtest A", native
+                    passed("new numeric entities have translated names and usable native values")
+                    await get_instance(hass).async_block_till_done()
+                    history = await admin.request(
+                        "history/history_during_period",
+                        start_time=(datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(),
+                        end_time=(datetime.now(timezone.utc) + timedelta(seconds=1)).isoformat(),
+                        entity_ids=[value["entity_id"] for value in entities.values()],
+                        include_start_time_state=True,
+                        significant_changes_only=False,
+                        minimal_response=False,
+                        no_attributes=False,
+                    )
+                    assert history["success"] and any(history["result"].values()), history
+                    point = next(points[0] for points in history["result"].values() if points)
+                    assert "s" in point and "lu" in point and "a" in point, point
+                    passed(
+                        "real Recorder returns compressed temperature history through authenticated WebSocket"
+                    )
                     stale = await admin.request(
                         DOMAIN + "/request",
                         action="target",
@@ -312,6 +360,11 @@ async def scenario(args):
                     )
                     assert manager.engine.snapshot()["zones"] == []
                     passed("zone deletion removes native climate")
+                    await wait_for(
+                        hass,
+                        lambda: not hass.states.async_all("binary_sensor"),
+                        "zone deletion removes new binary sensors",
+                    )
                 await admin.ws.close()
             await hass.async_block_till_done()
     finally:

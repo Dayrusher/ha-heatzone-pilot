@@ -19,7 +19,7 @@ jobs:
       - run: python tools/check_release.py --repository "$GITHUB_REPOSITORY"
       - run: python -m compileall -q custom_components tools tests tests_ha tests_system
       - run: python -m unittest discover -s tests -v
-      - run: node --test tests/frontend.test.js
+      - run: node --test tests/frontend.test.js tests/history.test.js
       - run: python tools/browser_fixtures.py --output build/browser-fixtures.json
       - run: python tools/build_browser_demo.py --output build/Browser-Test.html
       - run: node --test tests/browser.test.js

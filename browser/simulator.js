@@ -491,7 +491,7 @@ class SimController {
   }
 }
 export class BrowserSimulator {
-  constructor(version = "0.3.0b3") {
+  constructor(version = "0.3.0b4") {
     this.version = version;
     this.zones = new Map();
     this.summer = false;
