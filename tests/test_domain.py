@@ -271,6 +271,28 @@ class SynchronizationTests(unittest.TestCase):
         self.assertIsNone(sync.pending)
         self.assertEqual(sync.observe(24, 30, online=True), 24)
 
+    def test_unchanged_old_value_does_not_clear_a_failed_request(self):
+        sync = SetpointSync()
+        sync.request(23, 21, 0, online=True)
+        sync.observe(21, 15, online=True)
+        sync.observe(21, 45, online=True)
+        self.assertEqual(sync.status, "not_confirmed")
+        self.assertEqual(sync.failed_target, 23)
+        self.assertEqual(sync.target, 21)
+        # A late device acknowledgement resolves the error without a write.
+        sync.observe(23, 46, online=True)
+        self.assertEqual(sync.status, "synchronized")
+        self.assertIsNone(sync.failed_target)
+
+    def test_explicit_retry_replaces_failure_and_still_requires_confirmation(self):
+        sync = SetpointSync()
+        sync.request(23, 21, 0, online=True)
+        sync.fail("not_confirmed")
+        sync.request(24, 21, 40, online=True)
+        self.assertIsNone(sync.failed_target)
+        self.assertEqual(sync.observe(21, 41, online=True), 21)
+        self.assertEqual(sync.observe(24, 42, online=True), 24)
+
 
 class NotificationTests(unittest.TestCase):
     def test_no_lease_expiry_notification_without_prior_heating(self):

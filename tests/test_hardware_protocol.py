@@ -193,6 +193,77 @@ class ActiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(engine.sync["a"].pending)
         self.assertEqual(len(fake.calls), before)
 
+    async def test_delayed_device_confirmation_does_not_publish_or_echo_a_request(self):
+        fake, engine, runner, _ = self.make()
+        await runner.cycle(0)
+        fake.target_delay = 3
+        engine.set_target("a", 23)
+        await runner.target("a")
+        await runner.cycle(1)
+        self.assertEqual(engine.controllers["a"].state.target, 21)
+        self.assertEqual(engine.sync["a"].pending, 23)
+        fake.advance(3)
+        await runner.cycle(3)
+        self.assertEqual(engine.controllers["a"].state.target, 23)
+        self.assertEqual(engine.sync["a"].status, "synchronized")
+        self.assertEqual(sum(method == "Number.Set" for _, method, _ in fake.calls), 1)
+
+    async def test_read_before_write_replaces_stale_baseline(self):
+        fake, engine, runner, _ = self.make()
+        await runner.cycle(0)
+        fake.target, fake.target_delay = 22, 3
+        engine.set_target("a", 23)
+        await runner.target("a")
+        await runner.cycle(1)
+        self.assertEqual(engine.controllers["a"].state.target, 22)
+        self.assertEqual(engine.sync["a"].status, "pending")
+        fake.advance(3)
+        await runner.cycle(3)
+        self.assertEqual(engine.controllers["a"].state.target, 23)
+
+    async def test_missing_acknowledgement_is_visible_until_device_changes(self):
+        fake, engine, runner, _ = self.make()
+        await runner.cycle(0)
+        fake.drop_target = True
+        engine.set_target("a", 23)
+        await runner.target("a")
+        await runner.cycle(15)
+        await runner.cycle(30)
+        self.assertEqual(engine.controllers["a"].state.target, 21)
+        self.assertEqual(engine.sync["a"].status, "not_confirmed")
+        self.assertEqual(engine.sync["a"].failed_target, 23)
+        fake.target = 22
+        await runner.cycle(31)
+        self.assertEqual(engine.controllers["a"].state.target, 22)
+        self.assertEqual(engine.sync["a"].status, "synchronized")
+        self.assertEqual(sum(method == "Number.Set" for _, method, _ in fake.calls), 1)
+
+    async def test_pending_request_yields_to_a_different_device_setpoint(self):
+        fake, engine, runner, _ = self.make()
+        await runner.cycle(0)
+        fake.drop_target = True
+        engine.set_target("a", 23)
+        await runner.target("a")
+        fake.target = 22
+        await runner.cycle(1)
+        self.assertEqual(engine.controllers["a"].state.target, 22)
+        self.assertEqual(engine.sync["a"].status, "device_changed")
+        self.assertIsNone(engine.sync["a"].pending)
+        self.assertEqual(sum(method == "Number.Set" for _, method, _ in fake.calls), 1)
+
+    async def test_disconnect_after_request_never_replays_on_reconnect(self):
+        fake, engine, runner, _ = self.make()
+        await runner.cycle(0)
+        engine.set_target("a", 23)
+        fake.wall_online = False
+        with self.assertRaisesRegex(hardware.DeviceError, "setpoint_not_confirmed"):
+            await runner.target("a")
+        self.assertIsNone(engine.sync["a"].pending)
+        fake.wall_online, fake.target = True, 24
+        await runner.cycle(30)
+        self.assertEqual(engine.controllers["a"].state.target, 24)
+        self.assertFalse(any(method == "Number.Set" for _, method, _ in fake.calls))
+
     async def test_offset_is_not_added_again_after_report_or_restart(self):
         fake, engine, runner, save = self.make(DeviceEmulator(raw=23, offset=1), manual_offset=-1)
         await runner.cycle(0)

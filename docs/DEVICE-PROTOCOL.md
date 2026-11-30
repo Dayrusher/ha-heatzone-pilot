@@ -1,10 +1,10 @@
-# Gerätevertrag — 0.2.1
+# Gerätevertrag
 
 Die Software verwendet die Verbindung der offiziellen Shelly-Integration. `native_transport.py` ist die einzige HA-abhängige Brücke; `hardware.py` enthält den Gerätevertrag und `active.py` die bestätigungsbasierte Ausführung. Kein eigener allgemeiner RPC-Dienst und kein zusätzlicher Netzwerkclient werden eingerichtet.
 
 ## Aktor
 
-Der zugeordnete Shelly 1PM Gen3 hat einen Ausgang `switch:0`. Vor aktiver Regelung werden die benötigten Start-/Eingangs-/Auto-Timer-Einstellungen gesetzt und geprüft. Öffnen verwendet `Switch.Set` mit polaritätsabhängigem `on` und `toggle_after`; Erneuerung setzt denselben Zustand erneut. `Shelly.GetStatus` liefert Ausgang, Timerbeginn und Dauer sowie Gerätezeit für die Berechnung der Restlaufzeit. Ein nicht bestätigter Timer ist ein fehlgeschlagener Befehl. Geschlossen wird ohne `toggle_after`; ein noch aktiver Timer muss anschließend fehlen. Diese Umsetzung beruht auf dem dokumentierten [Switch-Vertrag](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Switch/).
+Bei einem zugeordneten Shelly-RPC-Ausgang wird der tatsächliche Kanal der registrierten Entität verwendet. Vor aktiver Regelung werden die benötigten Start-/Eingangs-/Auto-Timer-Einstellungen gesetzt und geprüft. Öffnen verwendet `Switch.Set` mit polaritätsabhängigem `on` und `toggle_after`; Erneuerung setzt denselben Zustand erneut. `Shelly.GetStatus` liefert Ausgang, Timerbeginn und Dauer sowie Gerätezeit für die Berechnung der Restlaufzeit. Ein nicht bestätigter Timer ist ein fehlgeschlagener Befehl. Geschlossen wird ohne `toggle_after`; ein noch aktiver Timer muss anschließend fehlen. Diese Umsetzung beruht auf dem dokumentierten [Switch-Vertrag](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Switch/).
 
 NC bedeutet offen bei EIN, NO offen bei AUS. Der lokale Flip-back-Timer führt jeweils in die Gegenrichtung zurück. Das Modell allein ersetzt keinen realen Firmwaretest. Eine verwertbare Gerätezeit ist für die Rückleseprüfung erforderlich. Nach Stromverlust kann NO ohne Spannung nicht geschlossen gehalten werden.
 
@@ -19,6 +19,8 @@ Der ursprüngliche Geräteoffset wird einmal als Basis gesichert. Die interne Wa
 Die ursprüngliche Basis liegt zusätzlich unter einem eigenen [KVS-Schlüssel](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/KVS/) im ST1820. Eine fehlgeschlagene Metadatenabfrage darf keinen bestehenden Schlüssel überschreiben. Ein beschädigter Schlüssel deaktiviert den Displayabgleich, aber keine weiterhin gültige native ST1820-Temperatur.
 
 ## Fehler und Wiederanlauf
+
+Der Sollwertpfad liest unmittelbar vor `Number.Set` die serviceeigene `target_temperature` mit `Number.GetStatus`. Ein Schreib-ACK ersetzt keine passende Rückmeldung. Bestätigungsfrist und Zusatz-Prüfung sowie die Priorität eines abweichenden Wandwerts sind in [Solltemperatur abgleichen](SETPOINT-SYNC.md) beschrieben. Offset-Metadaten und Sollwert-Anforderung bleiben getrennte Aufgaben; das Einlesen eines Wandwerts löst keinen Echo-Schreibauftrag aus.
 
 - Ausgang und neue Lease werden erst nach bestätigter Geräteantwort veröffentlicht. Fehlgeschlagene Anforderungen rollen die vorher bestätigte Freigabe nicht vorwärts.
 - Ohne gültige Regeltemperatur keine Erneuerung. Ein gültiger ST1820-Rückfall wird normal verwendet und bleibt eine Information.

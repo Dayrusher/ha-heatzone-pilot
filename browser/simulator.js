@@ -230,11 +230,13 @@ class SimSync {
       pending: null,
       pending_since: null,
       old_wall: null,
+      failed_target: null,
       status: "initializing",
       timeout: 15,
     });
   }
   fail(reason) {
+    this.failed_target = reason === "not_confirmed" ? this.pending : null;
     this.pending = this.pending_since = null;
     this.status = reason;
   }
@@ -246,6 +248,7 @@ class SimSync {
     value = simNumber(value, 5, 35, "target");
     if (this.pending !== null) simFail("synchronization_pending");
     this.old_wall = wall;
+    this.failed_target = null;
     this.pending = value;
     this.pending_since = now;
     this.status = "pending";
@@ -263,6 +266,7 @@ class SimSync {
       if (Math.abs(wall - this.pending) < 0.049) {
         this.target = wall;
         this.pending = this.pending_since = null;
+        this.failed_target = null;
         this.status = "synchronized";
       } else if (
         this.old_wall !== null &&
@@ -270,6 +274,7 @@ class SimSync {
       ) {
         this.target = wall;
         this.pending = this.pending_since = null;
+        this.failed_target = null;
         this.status = "device_changed";
       } else if (
         this.pending_since !== null &&
@@ -280,7 +285,14 @@ class SimSync {
       }
     } else {
       this.target = wall;
-      this.status = "synchronized";
+      if (
+        this.status !== "not_confirmed" ||
+        this.old_wall === null ||
+        Math.abs(wall - this.old_wall) >= 0.049
+      ) {
+        this.status = "synchronized";
+        this.failed_target = null;
+      }
     }
     return this.target;
   }
@@ -479,7 +491,7 @@ class SimController {
   }
 }
 export class BrowserSimulator {
-  constructor(version = "0.3.0b2") {
+  constructor(version = "0.3.0b3") {
     this.version = version;
     this.zones = new Map();
     this.summer = false;

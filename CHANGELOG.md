@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0b3 — 30.11.2026
+
+- Sollwert vor dem Schreiben direkt am ST1820 lesen; bestätigten und angeforderten Wert getrennt anzeigen.
+- Ausstehende Bestätigung mit zusätzlicher Sekundenprüfung verfolgen; Bestätigungsfrist beginnt mit der Anforderung.
+- Schreibfehler sofort veröffentlichen. Ein unverändert alter Wandwert löscht einen Bestätigungsfehler nicht mehr.
+- Native Climate-Attribute für angeforderte und fehlgeschlagene Solltemperatur; zusätzliche Geräte- und HA-Tests für Rückmeldung, Frist, Wiederverbindung und Timer-Abbau.
+- [Bedienung und Konfliktverhalten](docs/SETPOINT-SYNC.md) dokumentiert. Keine Änderung an einer persönlichen HA-Installation und keine Hardwareabnahme.
+
 ## 0.3.0b2 — 30.11.2026
 
 Modellbindung der Aktoren entfernt. Geeignete HA-Schaltentitäten werden über ihre vorhandene Integration geschaltet und erst nach Zustandsrückmeldung bestätigt. Shelly-RPC-Ausgänge, einschließlich Shelly 1 Gen4, behalten die lokale Freigabe und Rückleseprüfung; Mehrkanalgeräte verwenden den ausgewählten Ausgang. Leistungsmessung ist optional und wird bei mehreren Kanälen nicht versehentlich einem anderen Ausgang zugeordnet.

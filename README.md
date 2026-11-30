@@ -2,7 +2,7 @@
 
 Home-Assistant-Custom-Integration für zonenweise Fußbodenheizungsregelung mit ST1820, geeigneten Home-Assistant-Schaltaktoren und optionalen externen Referenzsensoren. Shelly 1 Gen4 wird über die offizielle Shelly-Integration unterstützt.
 
-**Öffentliche Testversion 0.3.0b2 · Zielstand Home Assistant Core 2026.11.3.**
+**Öffentliche Testversion 0.3.0b3 · Zielstand Home Assistant Core 2026.11.3.**
 
 Diese Ausgabe enthält den aktiven Steuerungspfad einschließlich Gerätebefehlen, Rückleseprüfung, lokalem Shelly-Timer und ST1820-Offsetabgleich. Entwickelt und geprüft wurde lokal mit simulierten Geräten, isolierten HA-Core-Klassen und echtem HA Core in einer separaten Testkonfiguration. Es wurde nichts auf dem persönlichen Home Assistant installiert, eingerichtet oder an echten Geräten getestet. Die erste persönliche Einrichtung führt der Benutzer selbst durch.
 
@@ -23,7 +23,7 @@ Jede Einrichtung beginnt mit null Zonen. Die Betriebsart ist Teil des Integratio
 - Manuelle Temperaturkorrektur oder Mittelwert gültiger Referenzsensoren. Bei Referenzausfall gültiger ST1820 mit optionalem Rückfalloffset; Information statt Temperatur-Alarm.
 - Hysterese, einstellbare Glättung sowie 60/30 Minuten als unverbindliche Start-/Versuchswerte. Sommerbetrieb und AUS schließen ohne die normalen Mindestzeiten.
 - Bei unterstützten Shelly-RPC-Ausgängen lokale, standardmäßig 24 Stunden begrenzte Heizfreigabe, standardmäßig alle fünf Minuten nach erfolgreicher gültiger Regelung erneuert. Kein eigenständiger Frostschutz- oder Ersatzregler.
-- Sollwert-Synchronisation mit Rückmeldung, Übernahme neuer Wandwerte und verworfenen Offline-Anforderungen.
+- [Sollwert-Synchronisation in beide Richtungen](docs/SETPOINT-SYNC.md), mit frischer Rückleseprüfung, separat sichtbarer Anforderung und Übernahme neuer Wandwerte. Offline-Aufträge werden nicht nachgeholt.
 - Geräteoffset mit gespeicherter Basis, begrenzter Schreibhäufigkeit und Rückleseprüfung. Korrekturen addieren sich nach Neustart oder erneuter Einrichtung nicht erneut auf.
 - Live-Monitor mit Geräte-/Timerbestätigung und Offsetstatus, Kurven, native Climate-/Sensor-/Sommer-Entitäten, grafische Meldungsregeln, Diagnose- und Konfigurationsexport.
 
@@ -114,8 +114,8 @@ Zwei weitere Systemabläufe starten echten Core mit HTTP, WebSocket, Frontend un
 
 ```sh
 python tools/package_release.py --output build
-python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.3.0b2-Integration.zip --config hzp-system-test --report build/core-initial.json
-python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.3.0b2-Integration.zip --config hzp-system-test --phase restart --report build/core-restart.json
+python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.3.0b3-Integration.zip --config hzp-system-test --report build/core-initial.json
+python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.3.0b3-Integration.zip --config hzp-system-test --phase restart --report build/core-restart.json
 ```
 
 Der erste Ablauf benötigt einen unbenutzten Testordner namens `hzp-system-*`; der zweite verwendet denselben Ordner. Der HTTP-Server bindet ausschließlich an `127.0.0.1:7183` und wird nach dem Ablauf beendet. Shelly und externe Hardwareerkennung werden ausdrücklich nicht gestartet. Die Systemprüfung ersetzt keine echte Shelly- oder Hardwareabnahme. Unter Windows wird Core für den Test programmgesteuert gestartet; eine unterstützte produktive Windows-Installation wird damit nicht behauptet.

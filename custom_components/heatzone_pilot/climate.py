@@ -77,6 +77,8 @@ class ZoneClimate(ZoneEntity, ClimateEntity):
             "reason": self.state_data.reason,
             "temperature_source": self.state_data.temperature.source,
             "synchronization": self.manager.engine.sync[self.zone_id].status,
+            "pending_target_temperature": self.manager.engine.sync[self.zone_id].pending,
+            "failed_target_temperature": self.manager.engine.sync[self.zone_id].failed_target,
             "hardware_writes": self.manager.engine.control,
         }
 

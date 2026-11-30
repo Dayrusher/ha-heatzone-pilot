@@ -216,6 +216,8 @@ export class HeatZonePilotPanel extends HTMLElement {
     return `<article class="card zone-card ${s.opened ? "heating" : ""}"><div class="card-top"><h3>${esc(c.name)}</h3><span class="polarity">${esc(c.polarity)}</span></div>
       <div class="temp">${temperature(s.temperature.value)}</div><div class="source">${esc(this.l(s.temperature.source))}</div>
       <div class="setpoint"><span>${esc(this.t("target"))}</span><strong>${temperature(s.target)}</strong></div>
+      ${z.sync?.pending != null ? `<div class="inline-note" role="status">${esc(this.t("pendingTarget"))}: ${temperature(z.sync.pending)}</div>` : ""}
+      ${z.sync?.failed_target != null ? `<div class="inline-note" role="status">${esc(this.t("failedTarget"))}: ${temperature(z.sync.failed_target)}</div>` : ""}
       <div class="state"><span class="dot ${s.opened ? "warm" : ""}"></span>${esc(this.l(s.reason))}</div>
       ${s.temperature.issue ? `<div class="inline-note ${s.temperature.severity === "alarm" ? "alarm" : ""}">${esc(this.l(s.temperature.issue))}</div>` : ""}
       <div class="card-actions">${this._button(`target:${c.id}`, this.t("target"), !sim ? "disabled" : "")}${this._button(`edit:${c.id}`, this.t("edit"))}${this._button(`live:${c.id}`, this.t("live"))}</div>
@@ -298,6 +300,8 @@ export class HeatZonePilotPanel extends HTMLElement {
       ["remaining", duration(s.lease_remaining)],
       ["lock", duration(s.blocked_seconds)],
       ["sync", this.l(z.sync.status)],
+      ["pendingTarget", temperature(z.sync.pending)],
+      ["failedTarget", temperature(z.sync.failed_target)],
       ["hours", this._state.simulation ? duration(s.heating_seconds) : "—"],
       ["cycles", this._state.simulation ? s.cycles : "—"],
     ];

@@ -12,7 +12,11 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_state_change_event,
+    async_track_time_interval,
+)
 from homeassistant.helpers.storage import Store
 
 from .active import ActiveRunner
@@ -20,6 +24,7 @@ from .actuator import ActuatorRouter
 from .const import DOMAIN, SIGNAL_UPDATE, SIGNAL_ZONES, STORE_VERSION, TICK_SECONDS
 from .core import ValidationError, ZoneConfig, boolean
 from .engine import Engine
+from .hardware import DeviceError
 from .native_transport import NativeShellyTransport
 from .notifications import NotificationConfig
 from .shelly_adapter import ShellyEntityAdapter
@@ -61,6 +66,7 @@ class HeatZoneManager:
         self._notification_tasks: set[asyncio.Task] = set()
         self._state_task = None
         self._unsub_stop = None
+        self._unsub_sync = None
 
     async def _save_control(self):
         await self.store.async_save(self.engine.export())
@@ -87,6 +93,9 @@ class HeatZoneManager:
         if self._stopped:
             return
         self._stopped = True
+        if self._unsub_sync:
+            self._unsub_sync()
+            self._unsub_sync = None
         if self._unsub_stop:
             self._unsub_stop()
             self._unsub_stop = None
@@ -135,12 +144,40 @@ class HeatZoneManager:
         async with self.lock:
             if self._stopped:
                 return
-            now = time.monotonic()
-            elapsed = max(0, now - self._last_clock)
-            self._last_clock = now
-            await self._evaluate(self.engine.now + elapsed)
+            await self._evaluate(self._clock_now())
+            self._schedule_sync()
             await self._flush_notifications()
             async_dispatcher_send(self.hass, SIGNAL_UPDATE)
+
+    def _clock_now(self):
+        now = time.monotonic()
+        elapsed = max(0, now - self._last_clock)
+        self._last_clock = now
+        return self.engine.now + elapsed
+
+    @callback
+    def _schedule_sync(self):
+        if self._unsub_sync:
+            self._unsub_sync()
+            self._unsub_sync = None
+        if (
+            not self._stopped
+            and self.engine.control
+            and any(sync.pending is not None for sync in self.engine.sync.values())
+        ):
+            self._unsub_sync = async_call_later(self.hass, 1, self._poll_sync)
+
+    @callback
+    def _poll_sync(self, _now):
+        self._unsub_sync = None
+        self._state_changed(None)
+
+    async def _publish_update(self):
+        self.engine.revision += 1
+        self._schedule_sync()
+        self.store.async_delay_save(self.engine.export, 2)
+        await self._flush_notifications()
+        async_dispatcher_send(self.hass, SIGNAL_UPDATE)
 
     async def _evaluate(self, now):
         if self.runner is not None:
@@ -231,9 +268,19 @@ class HeatZoneManager:
                     dr.async_get(self.hass).async_remove_device(device.id)
                 zones_changed = True
             elif action == "target":
+                # The last regular tick can be 30 seconds old. Start the
+                # acknowledgement deadline at this request, not at that tick.
+                self.engine.now = self._clock_now()
                 self.engine.set_target(payload.get("zone_id"), payload.get("value"))
                 if self.runner is not None:
-                    await self.runner.target(payload.get("zone_id"))
+                    try:
+                        await self.runner.target(payload.get("zone_id"))
+                    except DeviceError:
+                        zid = payload.get("zone_id")
+                        self.engine.event(zid, "setpoint_not_confirmed", "info")
+                        self.engine.notify_zone(zid, self.engine.controllers[zid].state.last_renewed)
+                        await self._publish_update()
+                        raise
             elif action == "enable":
                 self.engine.set_enabled(payload.get("zone_id"), payload.get("value"))
             elif action == "summer":
@@ -267,12 +314,9 @@ class HeatZoneManager:
                     )
             else:
                 raise ValidationError("unknown_action")
-            self.engine.revision += 1
-            await self._evaluate(self.engine.now)
+            await self._evaluate(self._clock_now())
             if zones_changed:
                 self._subscribe_states()
                 async_dispatcher_send(self.hass, SIGNAL_ZONES)
-            self.store.async_delay_save(self.engine.export, 2)
-            await self._flush_notifications()
-            async_dispatcher_send(self.hass, SIGNAL_UPDATE)
+            await self._publish_update()
             return self.snapshot()

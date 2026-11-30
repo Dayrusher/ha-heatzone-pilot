@@ -170,6 +170,12 @@ class ShellyProtocol:
             },
         )
 
+    async def get_target(self, config):
+        response = await self.transport.call(
+            config.thermostat, "Number.GetStatus", {"owner": "service:0", "role": "target_temperature"}
+        )
+        return finite(mapping(response).get("value"), 5, 35, "invalid_wall_target")
+
     async def set_offset(self, config, offset, unit):
         offset = finite(offset, -5, 5, "device_offset_range")
         result = await self.transport.call(

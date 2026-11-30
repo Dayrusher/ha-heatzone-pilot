@@ -43,6 +43,19 @@ function panel(mode) {
   return instance;
 }
 
+test("pending and failed setpoints remain separate from the confirmed temperature", () => {
+  const view = panel("control");
+  const zone = view._state.zones[0];
+  zone.sync = { pending: 23, failed_target: null };
+  let html = view._zoneCard(zone);
+  assert.match(html, /21.0 °C/);
+  assert.match(html, /Bestätigung ausstehend: 23.0 °C/);
+  zone.sync = { pending: null, failed_target: 23 };
+  html = view._zoneCard(zone);
+  assert.match(html, /Nicht bestätigte Anforderung: 23.0 °C/);
+  assert.doesNotMatch(html, /Bestätigung ausstehend/);
+});
+
 test("generic actuators disclose missing device timeout and hide unsupported timer controls", () => {
   const view = panel("control");
   const config = {

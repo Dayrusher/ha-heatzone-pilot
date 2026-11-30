@@ -10,6 +10,9 @@ class DeviceEmulator:
         self.raw, self.offset, self.unit = raw, offset, unit
         self.reported, self.report_stamp = raw + offset, self.epoch
         self.target = 21
+        self.target_delay = 0
+        self.drop_target = False
+        self.pending_target = None
         self.calls, self.transitions = [], 0
         self.actor_online = self.wall_online = True
         self.references = {}
@@ -25,6 +28,9 @@ class DeviceEmulator:
 
     def advance(self, seconds):
         self.now += seconds
+        if self.pending_target is not None and self.now >= self.pending_target[0]:
+            self.target = self.pending_target[1]
+            self.pending_target = None
         if self.deadline is not None and self.now >= self.deadline:
             self.relay = not self.relay
             self.transitions += 1
@@ -76,7 +82,11 @@ class DeviceEmulator:
             }
         if method == "Number.Set":
             assert params["role"] == "target_temperature"
-            self.target = params["value"]
+            if not self.drop_target:
+                if self.target_delay:
+                    self.pending_target = (self.now + self.target_delay, params["value"])
+                else:
+                    self.target = params["value"]
             return None
         raise AssertionError(method)
 

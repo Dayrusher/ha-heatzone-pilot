@@ -1,4 +1,4 @@
-# Prüfprotokoll — HeatZone Pilot 0.3.0b2
+# Prüfprotokoll — HeatZone Pilot 0.3.0b3
 
 Stand: 30.11.2026. Ergebnis: aktiver Steuerungs- und Geräteprotokollpfad implementiert und mit emulierten Geräten geprüft. Keine Installation auf dem persönlichen Home Assistant und keine Hardwareabnahme.
 
@@ -6,19 +6,21 @@ Stand: 30.11.2026. Ergebnis: aktiver Steuerungs- und Geräteprotokollpfad implem
 
 | Prüfung | Umgebung | Ergebnis |
 | --- | --- | --- |
-| Fachlogik, Ausfall-/Grenzfälle, Simulator, Geräteprotokoll und Paketierung | Python 3.12.14, unittest | 108 bestanden |
-| Isolierte HA-Adapter-Vertragstests | Python 3.14.2, HA Core 2026.11.3, unittest | 30 bestanden |
-| Frontendmodell, Texte, aktive/passive Bedienrechte und Basis-Rendering | Node, node:test | 16 bestanden |
+| Fachlogik, Ausfall-/Grenzfälle, Simulator, Geräteprotokoll und Paketierung | Python 3.12.14, unittest | 115 bestanden |
+| Isolierte HA-Adapter-Vertragstests | Python 3.14.2, HA Core 2026.11.3, unittest | 36 bestanden |
+| Frontendmodell, Texte, aktive/passive Bedienrechte und Basis-Rendering | Node, node:test | 17 bestanden |
 | Echter Core, installiertes ZIP, HTTP-/WebSocket-/Entitätslebenszyklus | Python 3.14.2, HA Core 2026.11.3, Windows, Loopback | Erstinstallation und separater Neustart bestanden |
 | Python-Lint und Format | Ruff 0.17.6 | bestanden |
 | JavaScript-/CSS-Format | Prettier 3.7.4 | bestanden |
 | Python-Syntax | compileall | bestanden |
 
-Insgesamt 154 Einzeltests und zwei zusätzliche Core-Systemabläufe bestanden. Der aktive Pfad ist kein bloßer deaktivierter Platzhalter mehr: derselbe ActiveRunner und derselbe ShellyProtocol werden vom HA-Manager verwendet und von den Tests über eine unabhängige RPC-Geräteemulation ausgeführt.
+Insgesamt 168 Einzeltests und zwei zusätzliche Core-Systemabläufe bestanden. Der aktive Pfad ist kein bloßer deaktivierter Platzhalter mehr: derselbe ActiveRunner und derselbe ShellyProtocol werden vom HA-Manager verwendet und von den Tests über eine unabhängige RPC-Geräteemulation ausgeführt.
 
 ## Geprüfte Geräteabläufe
 
-24 der Python-Tests prüfen das Geräteprotokoll und aktive Ausführung. Die Emulation implementiert eigene Ausgangszustände, Timer, Gerätezeit, verzögerte Temperaturberichte, Wand-Sollwerte, Konfiguration und KVS. Sie importiert weder Controller noch Home Assistant.
+Neu in 0.3.0b3: verzögerte Sollwert-Bestätigung ohne Echo, frischer Wandwert vor dem Schreiben, fehlende Bestätigung mit anhaltender Fehleranzeige, Übernahme abweichender Wandwerte und Abbruch ohne Nachholen nach Verbindungsverlust. Die HA-Tests prüfen beide Richtungen über dieselbe native Climate-Entität, die separat sichtbare Anforderung, den Fristbeginn bei altem regulärem Prüflauf, sofortige Fehlerveröffentlichung, Ereignisbündelung und Abbau des Zusatz-Timers. Eine weitere Prüfung verwendet den echten HA-Timer und bestätigt ohne regulären 30-Sekunden-Prüflauf.
+
+29 der Python-Tests prüfen das Geräteprotokoll und aktive Ausführung. Die Emulation implementiert eigene Ausgangszustände, Timer, Gerätezeit, verzögerte Temperaturberichte, Wand-Sollwerte, Konfiguration und KVS. Sie importiert weder Controller noch Home Assistant.
 
 - NC und NO: korrekter Relaiszustand, lokale Freigabe und selbstständiger modellierter Ablauf ohne weiteren Controlleraufruf.
 - Verlängerung desselben Ausgangszustands ohne zusätzlichen Relaiswechsel; Schließen und bestätigtes Löschen eines Flip-back-Timers.
@@ -36,7 +38,7 @@ Insgesamt 154 Einzeltests und zwei zusätzliche Core-Systemabläufe bestanden. D
 
 ## Home-Assistant-Vertragstests
 
-Die 30 HA-Tests verwenden echte Klassen aus HA Core für Config-Flow, Entitäten, Store und WebSocket-Anbindung. Sie prüfen unter anderem Administratorpflicht, Validierung, Lebenszyklus, fehlerhaften Panelstart, Asset-Registrierung, passiven Modus und echte Store-Dateirundläufe ohne restaurierte offene Ausgänge oder Leases. Der zusätzliche Test beendet den Manager während eines laufenden Vorgangs und prüft, dass auch danach eingereihte Benachrichtigungsaufgaben zuverlässig beendet werden.
+Die 36 HA-Tests verwenden echte Klassen aus HA Core für Config-Flow, Entitäten, Store und WebSocket-Anbindung. Sie prüfen unter anderem Administratorpflicht, Validierung, Lebenszyklus, fehlerhaften Panelstart, Asset-Registrierung, passiven Modus und echte Store-Dateirundläufe ohne restaurierte offene Ausgänge oder Leases. Der zusätzliche Test beendet den Manager während eines laufenden Vorgangs und prüft, dass auch danach eingereihte Benachrichtigungsaufgaben zuverlässig beendet werden.
 
 Neu geprüft sind außerdem: leere aktive Einrichtung ohne einen Geräteaufruf; Wiederverwendung der bestehenden offiziellen Shelly-Verbindung; Sperre von Schreibzugriffen im passiven Transport; Ablehnung fremder RPC-Methoden und nicht verfügbarer Entitäten. Ein HA-Manager-Vertragstest führt aktive Sollwertänderung und Sommerbetrieb gegen die RPC-Emulation aus.
 
@@ -58,7 +60,7 @@ Grenzen: Shelly, Bluetooth und Hardwareerkennung werden im minimalen Core-Test a
 
 Der reproduzierbare Test `python tools/run_scenarios.py --output testlauf.json` verarbeitet sieben virtuelle Zonen über sieben simulierte Tage in Minutenschritten: 70.567 Zonenbewertungen, NC/NO, Referenz- und ST1820-Betrieb, veraltete Meldungen, Temperatur-/Aktorausfälle, 30 Stunden Steuerungspause, Sommerbetrieb, deaktivierte Zone und ein Neustart. Die geprüften Invarianten bestanden. Dieser lange Test betrifft die Fachlogik; er ist kein siebentägiger Hardwarelauf und kein validiertes thermisches Gebäudemodell.
 
-Coverage 7.18.0 misst 91 % Anweisungsabdeckung über core.py, engine.py, notifications.py, synchronization.py, hardware.py und active.py zusammen (897 Anweisungen). Diese Zahl gilt ausschließlich für diese HA-unabhängigen Module. Die HA-Adapter und das Frontend sind darin nicht enthalten.
+Coverage 7.18.0 misst 92 % Anweisungsabdeckung über core.py, engine.py, notifications.py, synchronization.py, hardware.py und active.py zusammen (911 Anweisungen). Diese Zahl gilt ausschließlich für diese HA-unabhängigen Module. Die HA-Adapter und das Frontend sind darin nicht enthalten.
 
 ## Oberfläche
 

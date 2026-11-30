@@ -202,7 +202,13 @@ class ActiveRunner:
             return
         try:
             async with asyncio.timeout(5):
+                # Read immediately before writing: an older HA/cache value must
+                # not masquerade as a physical edit during acknowledgement.
+                baseline = await self.protocol.get_target(config)
+                sync.old_wall = sync.target = baseline
+                engine.inputs[zid]["target"] = baseline
+                engine.controllers[zid].state.target = baseline
                 await self.protocol.set_target(config, sync.pending)
-        except (DeviceError, TimeoutError):
+        except (ValidationError, TimeoutError):
             sync.fail("not_confirmed")
             raise DeviceError("setpoint_not_confirmed") from None
