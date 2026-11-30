@@ -33,7 +33,8 @@ def build():
     svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><title>HeatZone Pilot</title>'
     svg += '<polygon fill="#5269bb" points="' + " ".join(f"{x},{y}" for x, y in roof) + '"/>'
     svg += '<g fill="none" stroke="#ffc078" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">'
-    (target / "icon.svg").write_text(svg + paths + "</g></svg>\n", encoding="utf-8")
+    source = target.parents[2] / "browser/icon.svg"
+    source.write_text(svg + paths + "</g></svg>\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

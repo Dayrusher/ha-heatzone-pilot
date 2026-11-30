@@ -1,6 +1,7 @@
 {
   "domain": "heatzone_pilot",
   "name": "HeatZone Pilot",
+  "categories": ["climate.thermostats_heating"],
   "codeowners": ["@handyday9-dotcom"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "panel_custom", "persistent_notification", "shelly", "websocket_api"],
