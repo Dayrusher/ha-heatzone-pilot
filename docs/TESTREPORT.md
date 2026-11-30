@@ -1,28 +1,30 @@
-# Prüfprotokoll — HeatZone Pilot 0.3.0b4
+# Prüfprotokoll — HeatZone Pilot 0.3.0b5
 
-Stand: 30.11.2026. Ergebnis: aktiver Steuerungs- und Geräteprotokollpfad implementiert und mit emulierten Geräten geprüft. Keine Installation auf dem persönlichen Home Assistant und keine Hardwareabnahme.
+Stand: 30.11.2026. Ergebnis: aktiver Steuerungs- und Geräteprotokollpfad mit emulierten Geräten geprüft; kurze reale Timer-/Neustarttests am Gen4 sowie KVS-Prüfung am ST1820 nach ausdrücklicher Freigabe. Die Teständerungen wurden zurückgesetzt. Keine Installation dieser Version auf dem persönlichen Home Assistant und keine vollständige Hardwareabnahme.
 
 ## Automatisierte Prüfungen
+
+Neu in 0.3.0b5: Die Emulation bildet den beobachteten Software-Neustart mit erhaltenem Relaiszustand und verlorenem Einmal-Timer nach. Tests prüfen die selbstständige NC-/NO-Rückstellung durch einen neu beginnenden persistenten Timer, unveränderte Konfiguration ohne erneutes Schreiben, Änderung der Freigabedauer, Abbruch ohne späteres Wiederöffnen, Firmware-Ablehnung gepunkteter KVS-Schlüssel, Übernahme einer älteren Basis ohne Verwendung bereits korrigierter Werte und beschädigte Anker ohne Überschreiben. Der HA-Vertrag prüft zusätzlich zulässige eigene KVS-Schlüssel und ausschließlich lesenden Altzugriff; der Mehrkanaltest bestätigt die Timerkonfiguration am ausgewählten Kanal.
 
 Neu in 0.3.0b4 geprüft: fünf zusätzliche native Entitäten, gültiger Referenzrückfall ohne Problemstatus, unbekannter Ventilzustand bei fehlender Rückmeldung, Temperaturdifferenz als HA-Delta, reale Zähler für NC/NO, fehlgeschlagene Befehle ohne Phantomzyklen und gespeicherte Summen ohne restaurierten Ausgang. Hinzu kommen Zeiträume, Kalendergrenzen, Datenlücken, Einheitenumrechnung, Kurvenreduktion, Wertebox und Schutz vor verspäteten Antworten einer zuvor gewählten Zone. Der echte Core-Systemtest verwendet jetzt zusätzlich History/Recorder mit eigener SQLite-Datei und prüft die authentifizierte komprimierte Verlaufsantwort. Die Browserprüfung des lokalen Simulators bestätigt Zeitraumwahl und sichtbare Wertebox.
 
 | Prüfung | Umgebung | Ergebnis |
 | --- | --- | --- |
-| Fachlogik, Ausfall-/Grenzfälle, Simulator, Geräteprotokoll und Paketierung | Python 3.12.14, unittest | 124 bestanden |
-| Isolierte HA-Adapter-Vertragstests | Python 3.14.2, HA Core 2026.11.3, unittest | 42 bestanden |
+| Fachlogik, Ausfall-/Grenzfälle, Simulator, Geräteprotokoll und Paketierung | Python 3.12.14, unittest | 129 bestanden |
+| Isolierte HA-Adapter-Vertragstests | Python 3.14.2, HA Core 2026.11.3, unittest | 43 bestanden |
 | Frontendmodell, Texte, aktive/passive Bedienrechte und Basis-Rendering | Node, node:test | 25 bestanden |
 | Echter Core, installiertes ZIP, HTTP-/WebSocket-/Entitätslebenszyklus | Python 3.14.2, HA Core 2026.11.3, Windows, Loopback | Erstinstallation und separater Neustart bestanden |
 | Python-Lint und Format | Ruff 0.17.6 | bestanden |
 | JavaScript-/CSS-Format | Prettier 3.7.4 | bestanden |
 | Python-Syntax | compileall | bestanden |
 
-Insgesamt 191 Einzeltests und zwei zusätzliche Core-Systemabläufe bestanden. Der aktive Pfad ist kein bloßer deaktivierter Platzhalter mehr: derselbe ActiveRunner und derselbe ShellyProtocol werden vom HA-Manager verwendet und von den Tests über eine unabhängige RPC-Geräteemulation ausgeführt.
+Insgesamt 197 Einzeltests und zwei zusätzliche Core-Systemabläufe bestanden. Der aktive Pfad ist kein bloßer deaktivierter Platzhalter mehr: derselbe ActiveRunner und derselbe ShellyProtocol werden vom HA-Manager verwendet und von den Tests über eine unabhängige RPC-Geräteemulation ausgeführt.
 
 ## Geprüfte Geräteabläufe
 
 Seit 0.3.0b3: verzögerte Sollwert-Bestätigung ohne Echo, frischer Wandwert vor dem Schreiben, fehlende Bestätigung mit anhaltender Fehleranzeige, Übernahme abweichender Wandwerte und Abbruch ohne Nachholen nach Verbindungsverlust. Die HA-Tests prüfen beide Richtungen über dieselbe native Climate-Entität, die separat sichtbare Anforderung, den Fristbeginn bei altem regulärem Prüflauf, sofortige Fehlerveröffentlichung, Ereignisbündelung und Abbau des Zusatz-Timers. Eine weitere Prüfung verwendet den echten HA-Timer und bestätigt ohne regulären 30-Sekunden-Prüflauf.
 
-32 der Python-Tests prüfen das Geräteprotokoll und aktive Ausführung. Die Emulation implementiert eigene Ausgangszustände, Timer, Gerätezeit, verzögerte Temperaturberichte, Wand-Sollwerte, Konfiguration und KVS. Sie importiert weder Controller noch Home Assistant.
+37 der Python-Tests prüfen das Geräteprotokoll und aktive Ausführung. Die Emulation implementiert eigene Ausgangszustände, Timer, Gerätezeit, verzögerte Temperaturberichte, Wand-Sollwerte, Konfiguration und KVS. Sie importiert weder Controller noch Home Assistant.
 
 - NC und NO: korrekter Relaiszustand, lokale Freigabe und selbstständiger modellierter Ablauf ohne weiteren Controlleraufruf.
 - Verlängerung desselben Ausgangszustands ohne zusätzlichen Relaiswechsel; Schließen und bestätigtes Löschen eines Flip-back-Timers.
@@ -62,7 +64,7 @@ Grenzen: Shelly, Bluetooth und Hardwareerkennung werden im minimalen Core-Test a
 
 Der reproduzierbare Test `python tools/run_scenarios.py --output testlauf.json` verarbeitet sieben virtuelle Zonen über sieben simulierte Tage in Minutenschritten: 70.567 Zonenbewertungen, NC/NO, Referenz- und ST1820-Betrieb, veraltete Meldungen, Temperatur-/Aktorausfälle, 30 Stunden Steuerungspause, Sommerbetrieb, deaktivierte Zone und ein Neustart. Die geprüften Invarianten bestanden. Dieser lange Test betrifft die Fachlogik; er ist kein siebentägiger Hardwarelauf und kein validiertes thermisches Gebäudemodell.
 
-Coverage 7.18.0 misst 93 % Anweisungsabdeckung über core.py, engine.py, notifications.py, synchronization.py, hardware.py, active.py und statistics.py zusammen (969 Anweisungen). Diese Zahl gilt ausschließlich für diese HA-unabhängigen Module. Die HA-Adapter und das Frontend sind darin nicht enthalten.
+Coverage 7.18.0 misst 93 % Anweisungsabdeckung über core.py, engine.py, notifications.py, synchronization.py, hardware.py, active.py und statistics.py zusammen (982 Anweisungen). Diese Zahl gilt ausschließlich für diese HA-unabhängigen Module. Die HA-Adapter und das Frontend sind darin nicht enthalten.
 
 ## Oberfläche
 
@@ -74,7 +76,7 @@ Für die erste Oberfläche 0.1.0 wurden Assistent, Referenzrückfall, Heizanford
 
 ## Noch separat offen
 
-Keine reale Firmware-, Schalt-, Verdrahtungs-, Display-, Netzwerkausfall- oder Neustartprüfung. Insbesondere tatsächliche maximale Timerdauer, Erneuerung ohne Relaisimpuls, Cancel-Verhalten und Gerätestartzustände sind später anhand HARDWARE-TESTPLAN.md zu bestätigen. Die persönliche HA-Einrichtungsprüfung durch den Benutzer steht aus. Die 60/30-Minuten-Versuchswerte, Hysterese und Glättung sind noch nicht anhand realer Heizkurven abgestimmt.
+Reale Beobachtungen und weiterhin offene Fälle stehen in [HARDWARE-TESTPLAN.md](HARDWARE-TESTPLAN.md). Bestanden sind kurze Timerabläufe, Erneuerung ohne zusätzlichen Einschaltvorgang, Cancel und Software-Neustart mit persistentem Timer für NC-/NO-Relaislogik am Gen4 2.2.0 sowie KVS-Lesen/Schreiben am ST1820 2.1.0-xc. Vollständige 24 Stunden, Spannungsverlust, OTA-Neustart, Verdrahtung, mechanische Ventilstellung, Displaykorrektur und Regelung eines realen Heizkreises bleiben offen. Der Benutzer hat Installation, Schalten und bidirektionale Sollwertsynchronisation bereits bestätigt. Die 60/30-Minuten-Versuchswerte, Hysterese und Glättung sind noch nicht anhand realer Heizkurven abgestimmt.
 
 Diese offenen Geräteprüfungen beschreiben die Grenzen der Softwareprüfung. Sie wurden nicht als Grund verwendet, den aktiven Steuerungscode unvollständig zu lassen.
 

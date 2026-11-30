@@ -403,6 +403,44 @@ class HaContractTests(unittest.IsolatedAsyncioTestCase):
                     await transport.call("switch.actor", method, {})
                 registry.assert_not_called()
 
+    async def test_native_transport_restricts_kvs_to_owned_keys_and_read_only_legacy(self):
+        transport = transport_module.NativeShellyTransport(self.hass, enabled=True)
+        for method, params in (
+            ("KVS.Set", {"key": transport_module.LEGACY_OFFSET_BASE_KEY, "value": 0}),
+            ("KVS.Get", {"key": "unrelated"}),
+            ("KVS.List", {"match": "*"}),
+            ("KVS.Set", {"key": "unrelated", "value": 0}),
+        ):
+            with self.subTest(method=method, params=params):
+                with patch.object(transport_module.er, "async_get") as registry:
+                    with self.assertRaises(transport_module.DeviceError):
+                        await transport.call("climate.wall", method, params)
+                    registry.assert_not_called()
+
+        self.hass.states.async_set("climate.wall", "heat")
+        device = SimpleNamespace(call_rpc=AsyncMock(return_value={"value": {"schema": 1, "baseline": 0}}))
+        entry = SimpleNamespace(
+            domain="shelly",
+            state=ConfigEntryState.LOADED,
+            runtime_data=SimpleNamespace(rpc=SimpleNamespace(device=device)),
+        )
+        entity = SimpleNamespace(platform="shelly", config_entry_id="shelly-entry")
+        with (
+            patch.object(
+                transport_module.er, "async_get", return_value=SimpleNamespace(async_get=lambda _: entity)
+            ),
+            patch.object(self.hass.config_entries, "async_get_entry", return_value=entry),
+        ):
+            for key in (transport_module.OFFSET_BASE_KEY, transport_module.LEGACY_OFFSET_BASE_KEY):
+                await transport.call("climate.wall", "KVS.List", {"match": key})
+                await transport.call("climate.wall", "KVS.Get", {"key": key})
+            await transport.call(
+                "climate.wall",
+                "KVS.Set",
+                {"key": transport_module.OFFSET_BASE_KEY, "value": {"schema": 1, "baseline": 0}},
+            )
+        self.assertEqual(device.call_rpc.await_count, 5)
+
     async def test_native_transport_rejects_unavailable_entities(self):
         device = SimpleNamespace(call_rpc=AsyncMock())
         entry = SimpleNamespace(

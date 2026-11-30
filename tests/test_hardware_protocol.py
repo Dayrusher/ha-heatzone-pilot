@@ -29,6 +29,68 @@ def config(**values):
 
 
 class ProtocolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_unprotected_software_reboot_reproduces_lost_one_shot(self):
+        fake = DeviceEmulator()
+        await fake.call("switch.actor", "Switch.Set", {"on": True, "toggle_after": 20})
+        fake.reboot()
+        fake.advance(100)
+        self.assertTrue(fake.relay)
+        self.assertIsNone(fake.deadline)
+
+    async def test_persistent_timer_closes_after_software_reboot_without_ha(self):
+        for polarity in ("NC", "NO"):
+            with self.subTest(polarity=polarity):
+                fake = DeviceEmulator(polarity=polarity)
+                protocol = hardware.ShellyProtocol(CheckedTransport(fake, hardware.DeviceError))
+                cfg = config(polarity=polarity, lease_seconds=600, renew_seconds=60)
+                await protocol.prepare(cfg)
+                await protocol.set_valve(cfg, True)
+                fake.advance(590)
+                transitions = fake.transitions
+                before_reboot = len(fake.calls)
+                fake.reboot()
+                self.assertEqual(fake.transitions, transitions)
+                self.assertEqual((await protocol.actor_status(cfg)).remaining, 600)
+                fake.advance(599)
+                self.assertTrue((await protocol.actor_status(cfg)).opened)
+                fake.advance(1)
+                self.assertFalse((await protocol.actor_status(cfg)).opened)
+                self.assertFalse(any(c[1] == "Switch.Set" for c in fake.calls[before_reboot:]))
+
+    async def test_persistent_timer_is_not_rewritten_on_each_poll(self):
+        fake = DeviceEmulator()
+        fake.actor_config["auto_on_delay"] = 42  # unused delay stays untouched
+        protocol = hardware.ShellyProtocol(CheckedTransport(fake, hardware.DeviceError))
+        await protocol.prepare(config(lease_seconds=600, renew_seconds=60))
+        await protocol.prepare(config(lease_seconds=600, renew_seconds=60))
+        self.assertEqual(sum(c[1] == "Switch.SetConfig" for c in fake.calls), 1)
+        self.assertEqual(fake.actor_config["auto_on_delay"], 42)
+        await protocol.prepare(config(lease_seconds=900, renew_seconds=60))
+        self.assertEqual(fake.actor_config["auto_off_delay"], 900)
+        self.assertEqual(sum(c[1] == "Switch.SetConfig" for c in fake.calls), 2)
+
+    async def test_legacy_offset_anchor_migrates_without_using_corrected_offset(self):
+        fake = DeviceEmulator(offset=-2)
+        original = {"schema": 1, "baseline": 1}
+        fake.kvs[hardware.LEGACY_OFFSET_BASE_KEY] = original.copy()
+        protocol = hardware.ShellyProtocol(CheckedTransport(fake, hardware.DeviceError))
+        self.assertEqual(await protocol.calibration_baseline(config(), -2), 1)
+        self.assertEqual(fake.kvs[hardware.OFFSET_BASE_KEY], original)
+        self.assertEqual(fake.kvs[hardware.LEGACY_OFFSET_BASE_KEY], original)
+        self.assertEqual(await protocol.calibration_baseline(config(), -3), 1)
+        self.assertEqual(sum(c[1] == "KVS.Set" for c in fake.calls), 1)
+
+    async def test_invalid_new_or_legacy_anchor_is_never_overwritten(self):
+        for key in (hardware.OFFSET_BASE_KEY, hardware.LEGACY_OFFSET_BASE_KEY):
+            for value in ({"schema": 999}, {"schema": 1, "baseline": 99}):
+                with self.subTest(key=key, value=value):
+                    fake = DeviceEmulator()
+                    fake.kvs[key] = value.copy()
+                    protocol = hardware.ShellyProtocol(CheckedTransport(fake, hardware.DeviceError))
+                    with self.assertRaises(core.ValidationError):
+                        await protocol.calibration_baseline(config(), 0)
+                    self.assertFalse(any(c[1] == "KVS.Set" for c in fake.calls))
+
     async def test_malformed_status_and_missing_clock_never_confirm_a_lease(self):
         for bad in (
             None,
@@ -92,8 +154,10 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
                 fake = DeviceEmulator(polarity=polarity)
                 protocol = hardware.ShellyProtocol(CheckedTransport(fake, hardware.DeviceError))
                 cfg = config(polarity=polarity)
+                await protocol.prepare(cfg)
                 await protocol.set_valve(cfg, True)
                 await protocol.set_valve(cfg, False)
+                fake.reboot()
                 fake.advance(172800)
                 self.assertIsNone(fake.deadline)
                 self.assertEqual(fake.relay, polarity == "NO")

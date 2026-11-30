@@ -1,8 +1,22 @@
-# Spätere Hardwareprüfungen — alle offen
+# Hardwareprüfungen und verbleibende Abnahme
 
-Am 30.11.2026 wurden keine realen Shelly-Aktoren, ST1820, Stellantriebe oder das Home Assistant des Benutzers verändert. Die Shelly 1PM Gen3 stehen noch nicht zur Verfügung. Ein bestandener Softwaretest ist keine Gerätefreigabe.
+Stand 30.11.2026: Nach ausdrücklicher Freigabe wurde ein Shelly 1 Gen4 ohne angeschlossenen Stellantrieb kurz geprüft. Die nachstehenden Beobachtungen gelten nur für diesen Prüfstand. Ein bestandener Software- oder Kurztest ist keine vollständige Gerätefreigabe.
 
-Version 0.2.1 enthält den aktiven Steuerungs- und Geräteprotokollpfad. Die Entwicklung wurde ohne Hardware fortgesetzt; alle nachstehenden realen Prüfungen bleiben eine separate Abnahme. Aktive Regelung ist eine ausdrücklich wählbare Betriebsart, Simulation bleibt die Vorauswahl.
+Aktive Regelung ist eine ausdrücklich wählbare Betriebsart, Simulation bleibt die Vorauswahl. Andere Geräte, vollständige Heizkreise und die nachstehend offenen Fälle benötigen weiterhin eine separate Abnahme.
+
+## Beobachteter Prüfstand am 30.11.2026
+
+- Benutzer bestätigt: Shelly 1 Gen4 schaltet; Solltemperatur zwischen ST1820 und HeatZone Pilot wird in beide Richtungen synchronisiert.
+- Gen4 Firmware 2.2.0: Einmal-Timer mit 20 Sekunden schaltet selbstständig aus. Verlängern desselben eingeschalteten Zustands verschiebt die Frist; der Einschaltzähler bleibt unverändert. Schließen entfernt den Timer und öffnet später nicht wieder.
+- Gefundener Fehler: Software-Neustart während `toggle_after` erhält den Relaiszustand, verliert aber den Timer, trotz `initial_state: off`. Das sagt nichts über Stromverlust aus.
+- Lösung für 0.3.0b5 real geprüft: Persistentes `auto_off` mit 30 Sekunden startet nach Software-Neustart neu und schaltet den NC-Relaiszustand aus. Persistentes `auto_on` mit 20 Sekunden stellt die NO-Relaislogik selbstständig auf EIN zurück. Es erfolgten nach dem Neustart nur Leseabfragen bis zum Ablauf, keine HA-Schaltbefehle. NO wurde elektrisch als umgekehrte Relaislogik ohne Stellantrieb geprüft.
+- Auch mit aktiviertem persistentem Timer: Erneuerung ohne zusätzlichen Einschaltvorgang und Schließen mit gelöschtem Einmal-Timer bestätigt. Dies ist keine elektrische Impulsmessung mit Oszilloskop.
+- Der Gen4 akzeptiert `auto_off_delay: 86400` und liefert diesen Wert zurück. Der Auto-Timer blieb bei dieser Parameterprüfung deaktiviert; anschließend wurde der ursprüngliche Wert wiederhergestellt. Das bestätigt die Annahme der 24-Stunden-Einstellung, keinen vollständigen 24-Stunden-Lauf.
+- Die volle Frist beginnt nach jedem Software-Neustart erneut. Die alte Restzeit bleibt nicht erhalten. Wiederholte Neustarts können die Frist erneut verlängern.
+- ST1820 Firmware 2.1.0-xc: Gepunkteter KVS-Schlüssel wird mit Fehler -103 abgelehnt. Neuer Schlüssel ohne Punkte erfolgreich geschrieben und zurückgelesen. Der Testeintrag wurde anschließend wieder entfernt; Geräteoffset unverändert bei 0 °C. Kein vollständiger Offset-/Displaytest.
+- Vorhandene Steuerungen wurden für die Timerprüfung temporär pausiert und anschließend wieder aktiviert. Gerätekonfiguration und Ausgang wurden auf den vorherigen Zustand zurückgestellt. Es wurde keine neue Integrationsversion installiert.
+
+Nicht dadurch geprüft: voller 24-Stunden-Lauf, Netz-/Spannungsverlust, OTA-Neustart, mechanische Ventilstellung, komplette Displaykorrektur, Mehrkanalgeräte oder andere Firmware.
 
 ## ST1820
 
@@ -16,7 +30,7 @@ Version 0.2.1 enthält den aktiven Steuerungs- und Geräteprotokollpfad. Die Ent
 - Automatische Korrektur nur so entwickeln, dass sie sich nicht selbst aufaddiert. Grenzen und Schreibhäufigkeit festlegen.
 - Eigenes Wandthermostat-Heizsymbol kann vom tatsächlichen HZP-Aktorstatus abweichen, da sein internes Relais unbeschaltet bleibt.
 
-## Shelly 1PM Gen3
+## Unterstützte Shelly-RPC-Ausgänge — pro Installation prüfen
 
 - Exakte Firmware und Kanalzuordnung prüfen; ausschließen, dass ein anderer Kanal gewählt wurde.
 - Zeitbegrenzten Schaltbefehl zunächst mit kurzer Testdauer prüfen, danach maximale 24-Stunden-Dauer testen.

@@ -10,7 +10,7 @@ import asyncio
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers import entity_registry as er
 
-from .hardware import DeviceError
+from .hardware import LEGACY_OFFSET_BASE_KEY, OFFSET_BASE_KEY, DeviceError
 
 READS = {"Shelly.GetStatus", "Switch.GetConfig", "Service.GetConfig", "Number.GetStatus"}
 WRITES = {"Switch.Set", "Switch.SetConfig", "Service.SetConfig", "Number.Set"}
@@ -33,11 +33,12 @@ class NativeShellyTransport:
     async def call(self, entity_id, method, params):
         if method not in READS | WRITES or method in WRITES and not self.enabled:
             raise DeviceError("hardware_writes_locked")
-        if (
-            method.startswith("KVS.")
-            and params.get("match" if method == "KVS.List" else "key") != "heatzone_pilot.offset_base.v1"
-        ):
-            raise DeviceError("unsupported_shelly_binding")
+        if method.startswith("KVS."):
+            allowed = {OFFSET_BASE_KEY}
+            if method in READS:
+                allowed.add(LEGACY_OFFSET_BASE_KEY)
+            if params.get("match" if method == "KVS.List" else "key") not in allowed:
+                raise DeviceError("unsupported_shelly_binding")
         entity = er.async_get(self.hass).async_get(entity_id)
         if entity is None or entity.platform != "shelly" or not entity.config_entry_id:
             raise DeviceError("unsupported_shelly_binding")

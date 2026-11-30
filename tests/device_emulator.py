@@ -26,6 +26,16 @@ class DeviceEmulator:
         }
         self.timer_started, self.timer_duration = None, None
 
+    def reboot(self):
+        # Observed Gen4 2.2.0 software reboot: output survives, one-shot timer
+        # does not. A configured auto timer starts a NEW full interval.
+        self.deadline = self.timer_started = self.timer_duration = None
+        timer = "auto_off" if self.relay else "auto_on"
+        if self.actor_config.get(timer):
+            self.timer_started = self.epoch + self.now
+            self.timer_duration = self.actor_config[f"{timer}_delay"]
+            self.deadline = self.now + self.timer_duration
+
     def advance(self, seconds):
         self.now += seconds
         if self.pending_target is not None and self.now >= self.pending_target[0]:
@@ -70,6 +80,8 @@ class DeviceEmulator:
         if method == "KVS.Get":
             return {"value": deepcopy(self.kvs[params["key"]])}
         if method == "KVS.Set":
+            if "." in params["key"]:
+                raise OSError("keys with dots are not supported")
             self.kvs[params["key"]] = deepcopy(params["value"])
             return {"etag": "test", "rev": 1}
         if method == "Service.SetConfig":

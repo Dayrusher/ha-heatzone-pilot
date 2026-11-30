@@ -11,6 +11,9 @@ from dataclasses import asdict, dataclass
 
 from .core import ValidationError, finite, relay_for_open
 
+OFFSET_BASE_KEY = "heatzone_pilot_offset_base_v1"
+LEGACY_OFFSET_BASE_KEY = "heatzone_pilot.offset_base.v1"
+
 
 class DeviceError(ValidationError):
     """A device operation could not be verified."""
@@ -47,15 +50,32 @@ class ShellyProtocol:
     async def calibration_baseline(self, config, current_offset):
         # Persist only our own small anchor, so removing/re-adding an HA entry
         # cannot mistake our already-applied offset for a new baseline.
-        key = "heatzone_pilot.offset_base.v1"
+        key = OFFSET_BASE_KEY
         listing = await self.transport.call(config.thermostat, "KVS.List", {"match": key})
         if not isinstance(listing, dict) or not isinstance(listing.get("keys"), dict):
             raise DeviceError("offset_baseline_unavailable")
         if key not in listing["keys"]:
+            # Firmware >= 2.0.1 rejects dotted keys. Preserve an older anchor
+            # where readable; never replace it with an already-corrected offset.
+            legacy = await self.transport.call(
+                config.thermostat, "KVS.List", {"match": LEGACY_OFFSET_BASE_KEY}
+            )
+            if not isinstance(legacy, dict) or not isinstance(legacy.get("keys"), dict):
+                raise DeviceError("offset_baseline_unavailable")
+            if LEGACY_OFFSET_BASE_KEY in legacy["keys"]:
+                saved = await self.transport.call(
+                    config.thermostat, "KVS.Get", {"key": LEGACY_OFFSET_BASE_KEY}
+                )
+                current_offset = self._baseline(saved)
+            current_offset = finite(current_offset, -10, 10, "offset_baseline_unavailable")
             await self.transport.call(
                 config.thermostat, "KVS.Set", {"key": key, "value": {"schema": 1, "baseline": current_offset}}
             )
         saved = await self.transport.call(config.thermostat, "KVS.Get", {"key": key})
+        return self._baseline(saved)
+
+    @staticmethod
+    def _baseline(saved):
         value = saved.get("value") if isinstance(saved, dict) else None
         if not isinstance(value, dict) or value.get("schema") != 1:
             raise DeviceError("offset_baseline_unavailable")
@@ -83,11 +103,18 @@ class ShellyProtocol:
     async def prepare(self, config):
         # Own the valve's input/start/timer behavior; do not touch protection
         # thresholds, networking, cloud access or unrelated device settings.
+        closed_relay = relay_for_open(config.polarity, False)
         expected = {
             "initial_state": "on" if relay_for_open(config.polarity, False) else "off",
             "in_mode": "detached",
-            "auto_on": False,
-            "auto_off": False,
+            "auto_on": closed_relay,
+            "auto_off": not closed_relay,
+            # A deliberate reboot can retain the relay but lose toggle_after.
+            # The persistent polarity-specific timer restarts on boot, providing
+            # a new bounded interval even while HA is unavailable.
+            "auto_on_delay" if closed_relay else "auto_off_delay": finite(
+                config.lease_seconds, 600, 86400, "lease_seconds"
+            ),
         }
         actor_id = self.actor_id(config)
         current = await self.transport.call(config.actuator, "Switch.GetConfig", {"id": actor_id})

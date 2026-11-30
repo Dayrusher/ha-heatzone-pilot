@@ -298,7 +298,7 @@ export const TEXT = {
     actorGenericHelp:
       "Dieser Aktor wird über Home Assistant geschaltet. Eine automatische Abschaltung im Gerät wird nicht eingerichtet. Bei HA- oder Verbindungs-Ausfall kann das Ventil im letzten Zustand bleiben. Leistungsmessung ist optional.",
     actorShellyHelp:
-      "Shelly-RPC-Ausgang: Die lokale Abschaltung wird beim Schalten im Gerät eingerichtet und zurückgelesen. Eine Leistungsmessung ist nicht erforderlich.",
+      "Shelly-RPC-Ausgang: Schalt-Timer und persistenter Rückstelltimer werden im Gerät geprüft. Nach einem Software-Neustart beginnt die volle Freigabedauer erneut. Eine Leistungsmessung ist nicht erforderlich.",
     select: "Bitte auswählen",
     virtualHardware:
       "Virtuelles ST1820 und virtueller Aktor. Deine realen Geräte bleiben unberührt.",
@@ -413,9 +413,9 @@ export const TEXT = {
     pendingText:
       "Noch nicht geprüft: 24h-Timer, Timerverlängerung ohne Relaisimpuls, Neustartverhalten, ST1820-Offset und Displayanzeige.",
     docsText:
-      "Simulation, passive Überwachung und aktive Regelung sind getrennte Betriebsarten. Jede Einrichtung beginnt ohne persönliche Vorgaben. Schaltaktoren verwenden ihre vorhandene HA-Integration; unterstützte Shelly-Ausgänge nutzen zusätzlich den lokalen Geräte-Timer. Softwaretests verwenden simulierte Geräte; reale Hardwaretests stehen aus.",
+      "Simulation, passive Überwachung und aktive Regelung sind getrennte Betriebsarten. Jede Einrichtung beginnt ohne persönliche Vorgaben. Schaltaktoren verwenden ihre vorhandene HA-Integration; unterstützte Shelly-Ausgänge nutzen zusätzlich lokale Geräte-Timer. Kurze reale Timer-/Neustarttests am Gen4 sind bestanden. Die Hardwareabnahme jeder Installation bleibt separat.",
     safetyText:
-      "60/30 Minuten gelten für normale Regelwechsel. Sommerbetrieb und Ausschalten schließen sofort. Ohne gültige Regeltemperatur wird eine vorhandene lokale Heizfreigabe nicht erneuert. Ohne unterstützten Geräte-Timer kann der letzte Schaltzustand bei HA-Ausfall bestehen bleiben.",
+      "60/30 Minuten bleiben Versuchswerte für normale Regelwechsel. Sommerbetrieb und Ausschalten schließen sofort. Ohne gültige Regeltemperatur wird eine vorhandene lokale Heizfreigabe nicht erneuert. Beim Shelly-Software-Neustart beginnt der persistente Timer mit voller Freigabedauer erneut; die alte Restzeit bleibt nicht erhalten. Ohne unterstützten Geräte-Timer kann der letzte Schaltzustand bei HA-Ausfall bestehen bleiben.",
     syncText:
       "Sollwerte werden nach Wandgerät-Rückmeldung übernommen. Offline-Befehle werden nicht vorgemerkt. Der Offsetabgleich verwendet eine gespeicherte Basis, damit Korrekturen nicht erneut aufaddiert werden. Nach Neustart wird zuerst der aktuelle Wand-Sollwert übernommen.",
     export: "Konfiguration herunterladen",
@@ -494,7 +494,7 @@ export const TEXT = {
     actorGenericHelp:
       "This actuator is switched through Home Assistant. No device-side timeout is configured. During an HA or connection outage the valve may remain in its last state. Power measurement is optional.",
     actorShellyHelp:
-      "Shelly RPC output: the device-side timeout is configured and read back when switching. Power measurement is not required.",
+      "Shelly RPC output: The switching timer and persistent return timer are checked on the device. A software reboot starts the full lease duration again. Power measurement is not required.",
     select: "Select",
     virtualHardware:
       "Virtual ST1820 and actuator. Your real devices remain untouched.",
@@ -608,9 +608,9 @@ export const TEXT = {
     pendingText:
       "Not yet verified: 24h timer, renewal without relay impulse, restart behavior, ST1820 offset and display.",
     docsText:
-      "Simulation, monitoring and active control are separate operating modes. Setup starts without personal presets. Actuators use their existing HA integration; supported Shelly outputs also use their local device timer. Software tests use emulated devices; hardware tests are pending.",
+      "Simulation, monitoring and active control are separate operating modes. Setup starts without personal presets. Actuators use their existing HA integration; supported Shelly outputs also use local device timers. Short real Gen4 timer/reboot tests passed. Each installation still needs separate hardware acceptance.",
     safetyText:
-      "60/30 minutes apply to normal regulation transitions. Summer mode and switching off close immediately. Without a valid control temperature, an existing device-side lease is not renewed. Without a supported device timer, the last output state can persist during an HA outage.",
+      "60/30 minutes remain experimental values for normal regulation transitions. Summer mode and switching off close immediately. Without a valid control temperature, an existing device-side lease is not renewed. A Shelly software reboot restarts the persistent timer with the full lease duration; the old remaining time is not retained. Without a supported device timer, the last output state can persist during an HA outage.",
     syncText:
       "Setpoints are accepted after wall-device feedback. Offline commands are not queued. Offset synchronization uses a saved baseline to avoid adding corrections repeatedly. The current wall setpoint is adopted first after restarting.",
     export: "Download configuration",

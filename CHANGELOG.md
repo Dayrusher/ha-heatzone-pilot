@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0b5 — 30.11.2026
+
+- Persistente Rückstelltimer für Shelly-RPC-Ausgänge: NC `auto_off`, NO `auto_on`, passend zur Heizfreigabe. Der einmalige Schalt-Timer bleibt für bestätigte Erneuerungen erhalten.
+- Software-Neustart am Gen4 mit Firmware 2.2.0 real geprüft: Der Auto-Timer beginnt erneut mit voller Frist und verhindert den beobachteten Zustand ohne jeden Timer. Die alte Restzeit wird nicht fortgeführt.
+- ST1820-Basisoffset mit Firmware-kompatiblem KVS-Schlüssel ohne Punkte speichern. Vorhandene lesbare Altanker übernehmen, beschädigte Anker nicht überschreiben, Transportzugriff auf eigene Schlüssel begrenzen.
+- Regressionstests für verlorene Neustart-Timer, NC/NO-Rückstellung, fehlende unnötige Konfigurationsschreibvorgänge und Offsetmigration. Hardwareprüfstand anschließend vollständig zurückgestellt; keine neue Integration in das persönliche HA installiert.
+
 ## 0.3.0b4 — 30.11.2026
 
 - Fünf neue Raum-Entitäten: Störung, Ventil offen, geglättete Regeltemperatur, Regelabweichung und verbleibende Schaltsperre.

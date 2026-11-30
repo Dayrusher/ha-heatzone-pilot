@@ -147,6 +147,13 @@ class ActuatorTests(unittest.IsolatedAsyncioTestCase):
             if method == "Switch.GetConfig":
                 self.assertEqual(params["id"], 1)
                 return current
+            if method == "Switch.SetConfig":
+                self.assertEqual(params["id"], 1)
+                self.assertTrue(params["config"]["auto_off"])
+                self.assertFalse(params["config"]["auto_on"])
+                self.assertEqual(params["config"]["auto_off_delay"], 86400)
+                current.update(params["config"])
+                return {"restart_required": False}
             if method == "Switch.Set":
                 self.assertEqual(params, {"id": 1, "on": True, "toggle_after": 86400})
                 return {}

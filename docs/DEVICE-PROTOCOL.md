@@ -8,6 +8,10 @@ Bei einem zugeordneten Shelly-RPC-Ausgang wird der tatsächliche Kanal der regis
 
 NC bedeutet offen bei EIN, NO offen bei AUS. Der lokale Flip-back-Timer führt jeweils in die Gegenrichtung zurück. Das Modell allein ersetzt keinen realen Firmwaretest. Eine verwertbare Gerätezeit ist für die Rückleseprüfung erforderlich. Nach Stromverlust kann NO ohne Spannung nicht geschlossen gehalten werden.
 
+Ab 0.3.0b5 ergänzt ein persistenter Auto-Timer den einmaligen Schalt-Timer: NC aktiviert `auto_off`, NO `auto_on`, jeweils mit `lease_seconds`. Der andere Auto-Timer wird deaktiviert; Eingang ist `detached`, Startzustand geschlossen. Nur eine abweichende Konfiguration wird geschrieben, anschließend vollständig zurückgelesen. Ohne bestätigte Konfiguration wird kein Öffnungsbefehl ausgeführt.
+
+Am Shelly 1 Gen4 mit Firmware 2.2.0 wurde beobachtet: `Shelly.Reboot` erhält einen geöffneten Relaiszustand, verwirft jedoch `toggle_after`. Mit persistentem Auto-Timer startet nach dem Software-Neustart eine neue volle Frist (`timer_type: auto_off` bzw. `auto_on`). Kurztests bestätigten die autonome Rückstellung beider Polaritäten ohne HA-Schreibbefehle sowie die Verlängerung ohne zusätzlichen Einschaltvorgang. Die ursprüngliche Restlaufzeit wird dabei nicht erhalten; wiederholte Neustarts können die Frist wiederholt verlängern. Stromverlust, Firmwareupdate, volle 24 Stunden und andere Firmwaremodelle sind dadurch nicht geprüft. Es werden keine Skripte oder zusätzlichen Automationen installiert.
+
 ## ST1820
 
 Der ST1820 stellt serviceeigene Number-Komponenten bereit. Sie werden über `owner: service:0` und die Rollen `current_temperature` bzw. `target_temperature` adressiert. `Number.Set` schreibt den Sollwert; eine passende gelesene Rückmeldung bestätigt ihn. `Service.GetConfig`/`Service.SetConfig` lesen und schreiben den Geräteoffset. Das sind die dokumentierten Verträge für [ST1820](https://shelly-api-docs.shelly.cloud/gen2/Devices/ShellyX/XT1/LinkedGoSmartHeatingThermostat/) und [XT1-Service](https://shelly-api-docs.shelly.cloud/gen2/Devices/ShellyX/XT1/).
@@ -17,6 +21,8 @@ Serviceeigene Temperaturwerte sind laut Vertrag Celsius. `temp_offset` folgt der
 Der ursprüngliche Geräteoffset wird einmal als Basis gesichert. Die interne Wandtemperatur für einen zusätzlichen HZP-Offset ist gemeldeter Wert minus aktueller Geräteoffset plus Basis. Der manuelle bzw. Rückfalloffset bezieht sich auf diese Basis. Bei gültigen Referenzen ist die angestrebte Gerätekorrektur Referenzmittel minus unkalibrierter Sensorwert. Die Basis verhindert erneute Addition der eigenen Korrektur. Ist eine Offsetänderung bestätigt, aber die nächste Temperaturmeldung noch nicht eingetroffen, wird der alte Sensorbericht weiterhin mit seinem alten Offset interpretiert. Die Anzeige darf später aktualisiert werden; eine gültige Messung wird dadurch nicht künstlich verworfen.
 
 Die ursprüngliche Basis liegt zusätzlich unter einem eigenen [KVS-Schlüssel](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/KVS/) im ST1820. Eine fehlgeschlagene Metadatenabfrage darf keinen bestehenden Schlüssel überschreiben. Ein beschädigter Schlüssel deaktiviert den Displayabgleich, aber keine weiterhin gültige native ST1820-Temperatur.
+
+Der Schlüssel lautet ab 0.3.0b5 `heatzone_pilot_offset_base_v1`. Der Hersteller dokumentiert die Ablehnung gepunkteter Schlüssel ab Firmware 2.0.1; am ST1820 mit 2.1.0-xc wurde die konkrete Ablehnung des bisherigen Schlüssels bestätigt. Fehlt der neue Schlüssel, wird zuerst der eigene alte Schlüssel `heatzone_pilot.offset_base.v1` gesucht und gegebenenfalls validiert übernommen. Erst wenn beide fehlen, darf der aktuelle Geräteoffset die neue Basis bilden. Alte Schlüssel werden nur gelesen, nicht verändert oder gelöscht. Ein vorhandener neuer Anker hat Vorrang; beschädigte oder nicht lesbare Metadaten erlauben keine neue Basis aus einer möglicherweise bereits korrigierten Anzeige.
 
 ## Fehler und Wiederanlauf
 
