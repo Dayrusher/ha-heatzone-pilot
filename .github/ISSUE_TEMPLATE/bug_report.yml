@@ -1,0 +1,44 @@
+name: Fehler melden
+description: Reproduzierbares Problem in HeatZone Pilot
+body:
+  - type: input
+    id: integration_version
+    attributes:
+      label: HeatZone-Pilot-Version
+    validations:
+      required: true
+  - type: input
+    id: core_version
+    attributes:
+      label: Home-Assistant-Core-Version
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Betriebsart
+      options:
+        - Browser-Test
+        - Simulation in Home Assistant
+        - Überwachung
+        - Aktive Regelung
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Schritte zum Nachstellen
+      description: Welche Eingaben und Schritte führen zum Fehler?
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Erwartetes und tatsächliches Verhalten
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Weitere Angaben
+      description: Optional Geräte-/Firmwareversion und bereinigter Fehlertext. Keine Zugangsdaten, Tokens, privaten Adressen oder vollständigen unbereinigten HA-Protokolle einfügen.

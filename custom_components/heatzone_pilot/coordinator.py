@@ -1,0 +1,276 @@
+"""Home Assistant adapter for persistence, scheduling, UI and notification I/O."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from datetime import timedelta
+
+from homeassistant.components import persistent_notification
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import callback
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.storage import Store
+
+from .active import ActiveRunner
+from .const import DOMAIN, SIGNAL_UPDATE, SIGNAL_ZONES, STORE_VERSION, TICK_SECONDS
+from .core import ValidationError, ZoneConfig, boolean
+from .engine import Engine
+from .native_transport import NativeShellyTransport
+from .notifications import NotificationConfig
+from .shelly_adapter import ShellyEntityAdapter
+
+_LOGGER = logging.getLogger(__name__)
+_ISSUE_MESSAGES = {
+    "reference_partial": "Einzelne Referenzsensoren fehlen; die übrigen Messwerte werden verwendet.",
+    "reference_fallback": "Referenzsensoren fehlen; der ST1820 mit Rückfalloffset wird verwendet.",
+    "no_temperature": "Keine gültige Regeltemperatur verfügbar. Die Heizfreigabe wird nicht erneuert.",
+    "actuator_unavailable": "Der zugeordnete Aktor ist nicht erreichbar.",
+    "sync_error": "Die Sollwert-Synchronisation ist gestört.",
+}
+
+
+class HeatZoneManager:
+    def __init__(self, hass, entry):
+        self.hass, self.entry = hass, entry
+        self.engine = Engine(
+            simulation=entry.data.get("mode") == "simulation", control=entry.data.get("mode") == "control"
+        )
+        self.adapter = ShellyEntityAdapter(hass)
+        self.store = Store(hass, STORE_VERSION, f"{DOMAIN}.{entry.entry_id}")
+        self.runner = (
+            ActiveRunner(
+                self.engine,
+                self.adapter,
+                NativeShellyTransport(hass, enabled=self.engine.control),
+                self._save_control,
+            )
+            if self.engine.control
+            else None
+        )
+        self.lock = asyncio.Lock()
+        self._unsub_tick = None
+        self._unsub_states = None
+        self._last_clock = time.monotonic()
+        self._stopped = False
+        self._notification_tasks: set[asyncio.Task] = set()
+        self._state_task = None
+        self._unsub_stop = None
+
+    async def _save_control(self):
+        await self.store.async_save(self.engine.export())
+
+    async def async_load(self):
+        data = await self.store.async_load()
+        if data is not None:
+            self.engine.restore(data)
+
+    async def async_start(self):
+        self._unsub_stop = self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self._hass_stopping)
+        self._last_clock = time.monotonic()
+        self._unsub_tick = async_track_time_interval(
+            self.hass, self.async_tick, timedelta(seconds=TICK_SECONDS)
+        )
+        self._subscribe_states()
+        await self.async_tick()
+
+    async def _hass_stopping(self, _event):
+        self._unsub_stop = None
+        await self.async_stop()
+
+    async def async_stop(self):
+        if self._stopped:
+            return
+        self._stopped = True
+        if self._unsub_stop:
+            self._unsub_stop()
+            self._unsub_stop = None
+        if self._unsub_tick:
+            self._unsub_tick()
+            self._unsub_tick = None
+        if self._unsub_states:
+            self._unsub_states()
+            self._unsub_states = None
+        # A command already holding the lock may still enqueue notifications.
+        # Drain that operation before collecting tasks, so none escape unload.
+        async with self.lock:
+            await self.store.async_save(self.engine.export())
+        tasks = list(self._notification_tasks)
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    @callback
+    def _subscribe_states(self):
+        if self._unsub_states:
+            self._unsub_states()
+            self._unsub_states = None
+        if self.engine.simulation:
+            return
+        entities = {
+            entity
+            for z in self.engine.zones.values()
+            for entity in (z.thermostat, z.actuator, *z.references)
+            if entity
+        }
+        if entities:
+            self._unsub_states = async_track_state_change_event(
+                self.hass, list(entities), self._state_changed
+            )
+
+    @callback
+    def _state_changed(self, event):
+        if not self._stopped and (self._state_task is None or self._state_task.done()):
+            self._state_task = self.hass.async_create_task(self.async_tick())
+
+    async def async_tick(self, _now=None):
+        if self._stopped:
+            return
+        async with self.lock:
+            if self._stopped:
+                return
+            now = time.monotonic()
+            elapsed = max(0, now - self._last_clock)
+            self._last_clock = now
+            await self._evaluate(self.engine.now + elapsed)
+            await self._flush_notifications()
+            async_dispatcher_send(self.hass, SIGNAL_UPDATE)
+
+    async def _evaluate(self, now):
+        if self.runner is not None:
+            await self.runner.cycle(now)
+            return
+        if not self.engine.simulation:
+            for zid, config in self.engine.zones.items():
+                self.engine.inputs[zid] = self.adapter.read(config)
+        self.engine.tick(now)
+
+    async def _flush_notifications(self):
+        outbox, self.engine.outbox = self.engine.outbox, []
+        if self.engine.simulation:
+            # Simulated faults never cause real push notifications.
+            return
+        for notice in outbox:
+            config = self.engine.zones.get(notice["zone_id"])
+            if config is None:
+                continue
+            title = "Störung behoben" if notice["rule"] == "recovery" else notice["rule"]
+            message = f"{config.name}: {title}. {_ISSUE_MESSAGES.get(notice['issue'], 'Bitte Live-Monitor prüfen.') if notice['rule'] != 'recovery' else ''}"
+            persistent_notification.async_create(
+                self.hass,
+                message,
+                title="HeatZone Pilot",
+                notification_id=f"{DOMAIN}_{notice['zone_id']}_{notice['issue']}",
+            )
+            for target in self.engine.notifications.targets:
+                task = self.hass.async_create_task(self._deliver(target, message, notice["zone_id"]))
+                self._notification_tasks.add(task)
+                task.add_done_callback(self._notification_tasks.discard)
+
+    async def _deliver(self, target, message, zone_id):
+        try:
+            async with asyncio.timeout(10):
+                domain, service = target.split(".", 1)
+                if self.hass.services.has_service(domain, service):
+                    await self.hass.services.async_call(
+                        domain, service, {"title": "HeatZone Pilot", "message": message}, blocking=True
+                    )
+                else:
+                    await self.hass.services.async_call(
+                        "notify",
+                        "send_message",
+                        {"entity_id": target, "message": message, "title": "HeatZone Pilot"},
+                        blocking=True,
+                    )
+        except Exception:
+            # Notification delivery runs outside the regulation lock and is bounded.
+            _LOGGER.warning("A HeatZone Pilot notification could not be delivered")
+            self.engine.event(zone_id, "notification_delivery_failed", "info")
+
+    def snapshot(self):
+        result = self.engine.snapshot()
+        result["catalog"] = (
+            self.adapter.catalog()
+            if not self.engine.simulation
+            else {"thermostats": [], "actuators": [], "sensors": [], "notify_targets": []}
+        )
+        return result
+
+    async def async_command(self, action, payload, revision=None):
+        async with self.lock:
+            if self._stopped:
+                raise ValidationError("integration_unloaded")
+            if action == "get":
+                return self.snapshot()
+            if revision != self.engine.revision:
+                raise ValidationError("configuration_changed_reload")
+            zones_changed = False
+            if action == "save_zone":
+                config = ZoneConfig.parse(payload, simulation=self.engine.simulation)
+                if not self.engine.simulation:
+                    self.adapter.validate(config)
+                self.engine.put_zone(config.to_dict())
+                registry = dr.async_get(self.hass)
+                device = registry.async_get_device_by_identifier((DOMAIN, config.id), self.entry.entry_id)
+                if device:
+                    registry.async_update_device(device.id, name=config.name)
+                zones_changed = True
+            elif action == "delete_zone":
+                zid = payload.get("zone_id")
+                self.engine.remove_zone(zid)
+                device = dr.async_get(self.hass).async_get_device_by_identifier(
+                    (DOMAIN, zid), self.entry.entry_id
+                )
+                if device:
+                    dr.async_get(self.hass).async_remove_device(device.id)
+                zones_changed = True
+            elif action == "target":
+                self.engine.set_target(payload.get("zone_id"), payload.get("value"))
+                if self.runner is not None:
+                    await self.runner.target(payload.get("zone_id"))
+            elif action == "enable":
+                self.engine.set_enabled(payload.get("zone_id"), payload.get("value"))
+            elif action == "summer":
+                if not self.engine.controls_allowed:
+                    raise ValidationError("hardware_writes_locked")
+                if self.engine.paused:
+                    raise ValidationError("controller_paused")
+                self.engine.summer = boolean(payload.get("value"), "summer")
+                self.engine.event(None, "summer_on" if self.engine.summer else "summer_off")
+            elif action == "notifications":
+                config = NotificationConfig.parse(payload)
+                available = {t["entity_id"] for t in self.adapter.catalog()["notify_targets"]}
+                if set(config.targets) - available:
+                    raise ValidationError("unknown_notification_target")
+                self.engine.notifications = config
+            elif action in ("simulation_input", "pause", "advance"):
+                if not self.engine.simulation:
+                    raise ValidationError("simulation_only")
+                if action == "simulation_input":
+                    self.engine.simulated_input(payload.get("zone_id"), payload.get("values"))
+                elif action == "pause":
+                    self.engine.paused = boolean(payload.get("value"), "paused")
+                else:
+                    self.engine.advance(payload.get("seconds"))
+            elif action == "test_notification":
+                # An in-panel test in simulation; real destinations remain untouched.
+                self.engine.event(None, "test_notification", "info")
+                if not self.engine.simulation and self.engine.notifications.enabled:
+                    persistent_notification.async_create(
+                        self.hass, "Testbenachrichtigung erfolgreich.", title="HeatZone Pilot"
+                    )
+            else:
+                raise ValidationError("unknown_action")
+            self.engine.revision += 1
+            await self._evaluate(self.engine.now)
+            if zones_changed:
+                self._subscribe_states()
+                async_dispatcher_send(self.hass, SIGNAL_ZONES)
+            self.store.async_delay_save(self.engine.export, 2)
+            await self._flush_notifications()
+            async_dispatcher_send(self.hass, SIGNAL_UPDATE)
+            return self.snapshot()

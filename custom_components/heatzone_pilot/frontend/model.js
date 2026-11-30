@@ -1,0 +1,608 @@
+/** Pure view helpers. No network, dependencies, or Home Assistant internals. */
+export const esc = (value) =>
+  String(value ?? "").replace(
+    /[&<>"']/g,
+    (ch) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        ch
+      ],
+  );
+export const temperature = (value) =>
+  typeof value === "number" && Number.isFinite(value)
+    ? `${value.toFixed(1)} °C`
+    : "—";
+export const duration = (value) =>
+  value == null
+    ? "—"
+    : value < 60
+      ? `${Math.ceil(value)} s`
+      : value < 3600
+        ? `${Math.ceil(value / 60)} min`
+        : `${(value / 3600).toFixed(1)} h`;
+
+const ERRORS = {
+  invalid_device_response: [
+    "Die Geräterückmeldung ist unvollständig oder ungültig. Eine neue Freigabe wird nicht bestätigt.",
+    "Device feedback is incomplete or invalid. No new lease is confirmed.",
+  ],
+  actuator_config_not_confirmed: [
+    "Die benötigte Aktorkonfiguration wurde nicht bestätigt.",
+    "The required actuator configuration was not confirmed.",
+  ],
+  actuator_status_invalid: [
+    "Der Aktor meldet keinen gültigen Ausgangszustand oder eine Gerätestörung.",
+    "The actuator reports an invalid output state or a device fault.",
+  ],
+  lease_not_confirmed: [
+    "Der lokale Ausfalltimer wurde nicht bestätigt. Die Öffnungsanforderung gilt als fehlgeschlagen.",
+    "The local lease timer was not confirmed. Opening was not accepted.",
+  ],
+  output_not_confirmed: [
+    "Der Relaiszustand wurde nicht bestätigt.",
+    "The relay state was not confirmed.",
+  ],
+  timer_cancel_not_confirmed: [
+    "Ein noch aktiver Timer konnte nicht bestätigt gelöscht werden.",
+    "Cancellation of an active timer could not be confirmed.",
+  ],
+  device_command_failed: [
+    "Der Gerätebefehl ist fehlgeschlagen. Die letzte bestätigte Freigabe wird nicht verlängert.",
+    "The device command failed. The last confirmed lease is not extended.",
+  ],
+  setpoint_not_confirmed: [
+    "Die Sollwertänderung ist fehlgeschlagen und wird nicht vorgemerkt.",
+    "The setpoint change failed and is not queued.",
+  ],
+  shelly_connection_unavailable: [
+    "Die Verbindung der offiziellen Shelly-Integration ist nicht verfügbar.",
+    "The official Shelly integration connection is unavailable.",
+  ],
+  device_restart_required: [
+    "Das Gerät meldet einen erforderlichen Neustart. Bitte den Gerätestatus prüfen.",
+    "The device reports a required restart. Check its status.",
+  ],
+  hardware_writes_locked: [
+    "Diese Betriebsart liest Geräte nur. Geräteänderungen benötigen die Betriebsart Aktive Regelung.",
+    "This operating mode is read only. Device changes require Active control mode.",
+  ],
+  thermostat_offline: [
+    "Das Wandthermostat ist nicht erreichbar. Die Änderung wurde nicht vorgemerkt.",
+    "The wall thermostat is offline. The change was not queued.",
+  ],
+  controller_paused: [
+    "Die Regelung ist pausiert. Stelle zunächst den simulierten HA-Betrieb wieder her.",
+    "The controller is paused. Restore the simulated HA first.",
+  ],
+  synchronization_pending: [
+    "Bitte die Rückmeldung der vorherigen Sollwertänderung abwarten.",
+    "Please wait for the previous setpoint change to be acknowledged.",
+  ],
+  disable_zone_before_edit: [
+    "Schalte die Zone vor einer Konfigurationsänderung aus.",
+    "Switch the zone off before changing its configuration.",
+  ],
+  disable_zone_before_delete: [
+    "Schalte die Zone vor dem Entfernen aus.",
+    "Switch the zone off before removing it.",
+  ],
+  duplicate_thermostat: [
+    "Dieses Wandthermostat ist bereits einer anderen Zone zugeordnet.",
+    "This wall thermostat is already assigned to another zone.",
+  ],
+  duplicate_actuator: [
+    "Dieser Aktor ist bereits einer anderen Zone zugeordnet.",
+    "This actuator is already assigned to another zone.",
+  ],
+  unsupported_thermostat: [
+    "Wähle einen ST1820 aus der offiziellen Shelly-Integration aus.",
+    "Select an ST1820 from the official Shelly integration.",
+  ],
+  unsupported_actuator: [
+    "Wähle einen Shelly 1PM Gen3 aus der offiziellen Shelly-Integration aus.",
+    "Select a Shelly 1PM Gen3 from the official Shelly integration.",
+  ],
+  unsupported_reference: [
+    "Mindestens ein ausgewählter Referenzsensor ist nicht mehr verfügbar.",
+    "At least one selected reference sensor is no longer available.",
+  ],
+  references_required: [
+    "Wähle mindestens einen Referenzsensor aus.",
+    "Select at least one reference sensor.",
+  ],
+  target_range: [
+    "Der minimale Sollwert muss kleiner als der maximale Sollwert sein.",
+    "The minimum target must be lower than the maximum target.",
+  ],
+  target: [
+    "Der Sollwert liegt außerhalb des zulässigen Bereichs.",
+    "The target is outside the allowed range.",
+  ],
+  renew_interval: [
+    "Die Freigabe muss öfter als innerhalb ihrer halben Laufzeit erneuert werden.",
+    "The renewal interval must be shorter than half of the lease duration.",
+  ],
+  rule_issues: [
+    "Jede Meldungsregel benötigt mindestens einen Auslöser.",
+    "Every notification rule needs at least one trigger.",
+  ],
+  unknown_notification_target: [
+    "Mindestens ein ausgewählter Benachrichtigungsempfänger ist nicht verfügbar.",
+    "At least one selected notification destination is unavailable.",
+  ],
+  integration_unloaded: [
+    "Die Integration ist nicht geladen. Bitte erneut verbinden.",
+    "The integration is not loaded. Please reconnect.",
+  ],
+  configuration_changed_reload: [
+    "Die Konfiguration wurde zwischenzeitlich verändert. Bitte das Formular neu öffnen.",
+    "The configuration changed in the meantime. Please reopen the form.",
+  ],
+};
+
+export function errorText(message, lang = "de") {
+  const key = Object.keys(ERRORS).find((key) => String(message).includes(key));
+  return key
+    ? ERRORS[key][lang === "en" ? 1 : 0]
+    : lang === "en"
+      ? "The action failed. Check your inputs and the connection."
+      : "Die Aktion ist fehlgeschlagen. Prüfe die Eingaben und die Verbindung.";
+}
+export const REASONS = {
+  using_reported_temperature: [
+    "ST1820-Meldewert unverändert; Offset-Metadaten fehlen",
+    "Using the ST1820 report unchanged; offset metadata unavailable",
+  ],
+  offset_baseline_unavailable: [
+    "ST1820-Basisoffset nicht lesbar; Display-Abgleich ausgesetzt",
+    "ST1820 baseline unavailable; display synchronization paused",
+  ],
+  actuation_failed: ["Schaltbefehl nicht bestätigt", "Actuation not confirmed"],
+  confirmed: ["Ausgang und Timer bestätigt", "Output and timer confirmed"],
+  observed: ["Gerätestatus zurückgelesen", "Device status read back"],
+  observing: ["Gerätestatus wird gelesen", "Reading device status"],
+  awaiting_temperature_report: [
+    "Neue Temperaturmeldung nach Offsetänderung ausstehend",
+    "Awaiting a new temperature report after offset change",
+  ],
+  offset_rate_limited: [
+    "Nächster Offsetabgleich nach Mindestabstand",
+    "Offset update rate limited",
+  ],
+  offset_not_confirmed: [
+    "Geräteoffset nicht bestätigt",
+    "Device offset not confirmed",
+  ],
+  device_offset_range: [
+    "Korrektur außerhalb des Gerätebereichs; Regeltemperatur bleibt gültig",
+    "Correction exceeds device offset range; control temperature remains valid",
+  ],
+  initializing: ["Initialisierung", "Initializing"],
+  heating: ["Heizt", "Heating"],
+  satisfied: ["Sollwert erreicht", "Target reached"],
+  minimum_on: ["Mindestöffnungszeit", "Minimum open time"],
+  minimum_off: ["Mindestschließzeit", "Minimum closed time"],
+  no_temperature: ["Keine gültige Temperatur", "No valid temperature"],
+  summer: ["Sommerbetrieb", "Summer mode"],
+  disabled: ["Zone ausgeschaltet", "Zone off"],
+  lease_expired: ["Heizfreigabe abgelaufen", "Heating lease expired"],
+  controller_paused: ["HA-Ausfall simuliert", "Simulated HA outage"],
+  actuator_unavailable: ["Aktor nicht erreichbar", "Actuator unavailable"],
+  monitor_only: ["Nur Überwachung", "Monitoring only"],
+  references: ["Referenzmittelwert", "Reference average"],
+  st1820: ["ST1820 mit Offset", "ST1820 with offset"],
+  fallback: ["ST1820 mit Rückfalloffset", "ST1820 with fallback offset"],
+  none: ["Keine", "None"],
+  reference_partial: [
+    "Einzelne Referenzsensoren fehlen",
+    "Some reference sensors unavailable",
+  ],
+  reference_fallback: ["Rückfall auf ST1820 aktiv", "ST1820 fallback active"],
+  synchronized: ["Synchronisiert", "Synchronized"],
+  pending: ["Bestätigung ausstehend", "Awaiting acknowledgement"],
+  offline: ["Thermostat nicht erreichbar", "Thermostat offline"],
+  not_confirmed: ["Sollwert nicht bestätigt", "Setpoint not confirmed"],
+  device_changed: ["Wandgerät-Wert übernommen", "Wall setpoint adopted"],
+  sync_error: [
+    "Sollwert-Synchronisation gestört",
+    "Setpoint synchronization fault",
+  ],
+  zone_saved: ["Zone gespeichert", "Zone saved"],
+  zone_removed: ["Zone entfernt", "Zone removed"],
+  setpoint_requested: ["Sollwert angefordert", "Setpoint requested"],
+  wall_setpoint_changed: [
+    "Sollwert am Wandgerät geändert",
+    "Wall setpoint changed",
+  ],
+  zone_enabled: ["Zone eingeschaltet", "Zone enabled"],
+  zone_disabled: ["Zone ausgeschaltet", "Zone disabled"],
+  summer_on: ["Sommerbetrieb aktiviert", "Summer mode enabled"],
+  summer_off: ["Sommerbetrieb deaktiviert", "Summer mode disabled"],
+  test_notification: [
+    "Testbenachrichtigung erfolgreich",
+    "Test notification successful",
+  ],
+  timer_24h: ["24-Stunden-Timer", "24-hour timer"],
+  timer_renewal: [
+    "Verlängerung ohne Relaisimpuls",
+    "Renewal without relay impulse",
+  ],
+  st1820_offset_display: [
+    "ST1820-Offset und Display",
+    "ST1820 offset and display",
+  ],
+  restart: ["Wiederanlauf nach Neustart", "Restart recovery"],
+  notification: ["Benachrichtigung", "Notification"],
+  recovery: ["Störung behoben", "Issue resolved"],
+};
+export function label(value, lang = "de") {
+  return REASONS[value]?.[lang === "en" ? 1 : 0] ?? String(value ?? "—");
+}
+
+export const TEXT = {
+  de: {
+    overview: "Übersicht",
+    zones: "Heizzonen",
+    live: "Live-Monitor",
+    history: "Verläufe",
+    notifications: "Benachrichtigungen",
+    help: "Dokumentation",
+    add: "Zone hinzufügen",
+    edit: "Bearbeiten",
+    remove: "Entfernen",
+    cancel: "Abbrechen",
+    back: "Zurück",
+    next: "Weiter",
+    save: "Speichern",
+    close: "Schließen",
+    simulation: "Simulation",
+    monitor: "Nur Überwachung",
+    control: "Aktive Regelung",
+    controlNotice:
+      "Aktive Regelung · Zugeordnete Ventile und ST1820 werden angesteuert. Ausgang und lokale Heizfreigabe werden zurückgelesen. Hardwareprüfung steht noch aus.",
+    deviceOffset: "ST1820-Geräteoffset",
+    calibration: "Display-Korrektur",
+    execution: "Geräterückmeldung",
+    summer: "Sommerbetrieb",
+    empty: "Deine erste Heizzone",
+    emptyText:
+      "Starte den Assistenten. Es sind keine Zonen, Geräte oder persönlichen Werte voreingestellt.",
+    simNotice:
+      "Simulationsmodus · Alle Gerätewerte sind virtuell. Es werden keine Geräte geschaltet und keine echten Push-Nachrichten gesendet.",
+    monitorNotice:
+      "Überwachung · Reale Geräte werden ausschließlich gelesen. Für Gerätesteuerung ist die Betriebsart Aktive Regelung erforderlich.",
+    open: "Offen",
+    closed: "Geschlossen",
+    target: "Solltemperatur",
+    actual: "Regeltemperatur",
+    source: "Temperaturquelle",
+    relay: "Relais",
+    on: "EIN",
+    off: "AUS",
+    temperature: "Temperatur",
+    wizard: "Einrichtungsassistent",
+    name: "Name",
+    group: "Etage / Gruppe (optional)",
+    hardware: "Hardware",
+    regulation: "Regelung",
+    review: "Prüfung",
+    zone: "Zone",
+    polarity: "Stellantrieb",
+    thermostat: "ST1820",
+    actuator: "Shelly 1PM Gen3",
+    select: "Bitte auswählen",
+    virtualHardware:
+      "Virtuelles ST1820 und virtueller Aktor. Deine realen Geräte bleiben unberührt.",
+    manual: "ST1820 mit manuellem Offset",
+    references: "Externe Referenzsensoren",
+    offset: "Zusätzlicher Offset (°C)",
+    fallbackOffset: "Manueller Rückfalloffset (°C)",
+    refCount: "Anzahl virtueller Referenzsensoren",
+    refSelect: "Referenzsensoren auswählen",
+    refHelp:
+      "Bei Sensorausfällen werden verbleibende Referenzen verwendet. Fallen alle aus, übernimmt der ST1820 mit Rückfalloffset. Ein Alarm entsteht erst ohne gültige Temperatur.",
+    offsetHelp:
+      "Korrektur auf den gemeldeten ST1820-Wert. Eine Gerätekalibrierung wird in dieser Version nicht verändert. Display-Synchronisation: Hardwaretest offen.",
+    minOn: "Mindestöffnungszeit (min)",
+    minOff: "Mindestschließzeit (min)",
+    cold: "Einschaltdifferenz (°C)",
+    hot: "Ausschaltdifferenz (°C)",
+    smoothing: "Glättungszeit (min; 0 = aus)",
+    maxAge: "Max. Alter externer Sensormeldungen (min)",
+    minTarget: "Minimaler Sollwert (°C)",
+    maxTarget: "Maximaler Sollwert (°C)",
+    step: "Sollwertschritt (°C)",
+    lease: "Heizfreigabe (h)",
+    renew: "Freigabe erneuern alle (min)",
+    checkText:
+      "Die Zone wird in der gewählten Betriebsart angelegt. Aktive Regelung steuert die ausgewählten Geräte; Simulation und Überwachung schalten keine Geräte. Hardwareprüfungen bleiben als offen markiert.",
+    controlSetup:
+      "Beim Anlegen werden am zugeordneten Aktor ein geschlossener Startzustand, ein entkoppelter Eingang und die benötigten Timer-Einstellungen eingerichtet. Der ST1820 kann Sollwert-/Offsetbefehle und einen eigenen Kalibrierungs-Basiseintrag erhalten.",
+    softwareReady: "Softwareprüfung bereit",
+    hardwarePending: "Hardwareprüfungen offen",
+    create: "Zone anlegen",
+    required: "Bitte alle Pflichtfelder gültig ausfüllen.",
+    input: "Gerätewerte simulieren",
+    wall: "ST1820-Messwert",
+    humidity: "Luftfeuchtigkeit (%)",
+    wallTarget: "Sollwert am Wandgerät",
+    online: "ST1820 erreichbar",
+    actorOnline: "Aktor erreichbar",
+    unavailable: "Ausfall",
+    reference: "Referenzsensor",
+    pause: "HA-Ausfall simulieren",
+    resume: "HA wiederherstellen",
+    advance: "Zeit vorspulen",
+    plusMinute: "+1 Minute",
+    plusHour: "+1 Stunde",
+    plusDay: "+24 Stunden",
+    elapsed: "Simulationszeit",
+    paused: "Regelung pausiert; lokale Abschalttimer laufen weiter.",
+    status: "Status",
+    remaining: "Heizfreigabe verbleibend",
+    lock: "Schaltsperre verbleibend",
+    sync: "Sollwert-Synchronisation",
+    events: "Ereignisse",
+    noEvents: "Noch keine Ereignisse.",
+    allZones: "Alle Zonen",
+    scopeHelp:
+      "Keine Zonenauswahl = alle Zonen. Regeln zur Heizfreigabe gelten nur, wenn beim Fehler eine Freigabe aktiv war.",
+    clock: "Zeitbezug",
+    faultClock: "Seit Beginn der Störung",
+    leaseClock: "Seit letzter Heizfreigabe",
+    mean: "Referenzmittelwert",
+    power: "Leistungsaufnahme der Antriebe",
+    cycles: "Öffnungszyklen",
+    hours: "Öffnungsdauer",
+    filtered: "Geglättete Temperatur",
+    notificationText:
+      "Regeln sind vollständig bearbeitbar. Das Abschalten der Meldungen verändert weder Regelung noch Watchdog.",
+    enabled: "Benachrichtigungen aktiv",
+    recovery: "Entwarnung senden",
+    destinations: "Empfänger",
+    persistent:
+      "HA-interne Meldungen sind automatisch enthalten. Weitere vorhandene notify-Ziele können ausgewählt werden.",
+    rule: "Regel",
+    after: "Nach (min)",
+    issues: "Auslöser",
+    addRule: "Regel hinzufügen",
+    test: "Testmeldung",
+    testHint:
+      "In der Simulation erscheint die Testmeldung nur im Ereignisprotokoll.",
+    fault: "Störung",
+    info: "Information",
+    ruleName: "Bezeichnung",
+    deleted: "Entfernen",
+    saveNotifications: "Benachrichtigungen speichern",
+    noHistory:
+      "Für eine Kurve werden mindestens zwei Messpunkte benötigt. In der Simulation kannst du Werte ändern und Zeit vorspulen.",
+    recent: "Aktueller Verlauf seit dem Start",
+    recorder:
+      "Die nativen HA-Entitäten werden vom vorhandenen Recorder gespeichert, sofern sie dort nicht ausgeschlossen sind. Ältere Verläufe sind über die HA-Verlaufsansicht verfügbar.",
+    pendingText:
+      "Noch nicht geprüft: 24h-Timer, Timerverlängerung ohne Relaisimpuls, Neustartverhalten, ST1820-Offset und Displayanzeige.",
+    docsText:
+      "Simulation, passive Überwachung und aktive Regelung sind getrennte Betriebsarten. Jede Einrichtung beginnt ohne persönliche Vorgaben. Aktive Regelung verwendet die Verbindung der offiziellen Shelly-Integration. Softwaretests verwenden simulierte Geräte; reale Hardwaretests stehen aus.",
+    safetyText:
+      "60/30 Minuten gelten für normale Regelwechsel. Sommerbetrieb und Ausschalten schließen sofort. Ohne gültige Regeltemperatur wird die Heizfreigabe nicht erneuert; der letzte Zustand bleibt bis zum lokalen Timeout bestehen.",
+    syncText:
+      "Sollwerte werden nach Wandgerät-Rückmeldung übernommen. Offline-Befehle werden nicht vorgemerkt. Der Offsetabgleich verwendet eine gespeicherte Basis, damit Korrekturen nicht erneut aufaddiert werden. Nach Neustart wird zuerst der aktuelle Wand-Sollwert übernommen.",
+    export: "Konfiguration herunterladen",
+    exportNote:
+      "Der Export enthält Zonennamen und Gerätezuordnungen. Er wird ausschließlich lokal heruntergeladen.",
+    errors: "Fehler",
+    connectionError:
+      "Verbindung fehlgeschlagen. Die vorhandene Anzeige kann veraltet sein.",
+    retry: "Erneut versuchen",
+    loading: "HeatZone Pilot wird geladen …",
+    editDisabled: "Schalte die Zone vor einer Änderung oder dem Entfernen aus.",
+    failed: "Aktion fehlgeschlagen",
+    removeConfirm:
+      "Zone wirklich entfernen? Die Konfiguration wird gelöscht; Geräte werden nicht verändert.",
+    changed:
+      "Die Konfiguration wurde zwischenzeitlich verändert. Bitte schließen und erneut öffnen.",
+    monitorDelete:
+      "Die Zuordnung wird entfernt; reale Ausgänge bleiben unverändert.",
+  },
+  en: {
+    overview: "Overview",
+    zones: "Heating zones",
+    live: "Live monitor",
+    history: "History",
+    notifications: "Notifications",
+    help: "Documentation",
+    add: "Add zone",
+    edit: "Edit",
+    remove: "Remove",
+    cancel: "Cancel",
+    back: "Back",
+    next: "Next",
+    save: "Save",
+    close: "Close",
+    simulation: "Simulation",
+    monitor: "Monitoring only",
+    control: "Active control",
+    controlNotice:
+      "Active control · Assigned valves and ST1820 devices are controlled. Output and local heating leases are read back. Hardware validation is pending.",
+    deviceOffset: "ST1820 device offset",
+    calibration: "Display correction",
+    execution: "Device feedback",
+    summer: "Summer mode",
+    empty: "Your first heating zone",
+    emptyText:
+      "Start the wizard. No zones, devices or personal settings are preconfigured.",
+    simNotice:
+      "Simulation mode · All device values are virtual. No devices are switched and no real push notifications are sent.",
+    monitorNotice:
+      "Monitoring · Real devices are read only. Device control requires the Active control mode.",
+    open: "Open",
+    closed: "Closed",
+    target: "Target temperature",
+    actual: "Control temperature",
+    source: "Temperature source",
+    relay: "Relay",
+    on: "ON",
+    off: "OFF",
+    temperature: "Temperature",
+    wizard: "Setup wizard",
+    name: "Name",
+    group: "Floor / group (optional)",
+    hardware: "Hardware",
+    regulation: "Regulation",
+    review: "Review",
+    zone: "Zone",
+    polarity: "Actuator type",
+    thermostat: "ST1820",
+    actuator: "Shelly 1PM Gen3",
+    select: "Select",
+    virtualHardware:
+      "Virtual ST1820 and actuator. Your real devices remain untouched.",
+    manual: "ST1820 with manual offset",
+    references: "External reference sensors",
+    offset: "Additional offset (°C)",
+    fallbackOffset: "Manual fallback offset (°C)",
+    refCount: "Number of virtual reference sensors",
+    refSelect: "Select reference sensors",
+    refHelp:
+      "Remaining reference sensors are averaged. When all fail, the ST1820 takes over with the fallback offset. An alarm is raised only when no valid temperature remains.",
+    offsetHelp:
+      "Correction applied to the ST1820 reported value. Device calibration is not changed in this version. Display synchronization awaits hardware testing.",
+    minOn: "Minimum open time (min)",
+    minOff: "Minimum closed time (min)",
+    cold: "Switch-on difference (°C)",
+    hot: "Switch-off difference (°C)",
+    smoothing: "Smoothing time (min; 0 = off)",
+    maxAge: "Maximum external sensor report age (min)",
+    minTarget: "Minimum target (°C)",
+    maxTarget: "Maximum target (°C)",
+    step: "Target step (°C)",
+    lease: "Heating lease (h)",
+    renew: "Renew lease every (min)",
+    checkText:
+      "The zone is created in the selected mode. Active control operates the selected devices; simulation and monitoring do not switch devices. Hardware checks remain pending.",
+    controlSetup:
+      "Creating the zone configures the assigned actuator's closed startup state, detached input and required timers. The ST1820 can receive setpoint/offset commands and a dedicated calibration baseline entry.",
+    softwareReady: "Ready for software testing",
+    hardwarePending: "Hardware checks pending",
+    create: "Create zone",
+    required: "Please complete all required fields with valid values.",
+    input: "Simulate device values",
+    wall: "ST1820 reading",
+    humidity: "Humidity (%)",
+    wallTarget: "Wall thermostat target",
+    online: "ST1820 online",
+    actorOnline: "Actuator online",
+    unavailable: "Failure",
+    reference: "Reference sensor",
+    pause: "Simulate HA outage",
+    resume: "Restore HA",
+    advance: "Advance time",
+    plusMinute: "+1 minute",
+    plusHour: "+1 hour",
+    plusDay: "+24 hours",
+    elapsed: "Simulation time",
+    paused: "Controller paused; local shutdown timers keep running.",
+    status: "Status",
+    remaining: "Heating lease remaining",
+    lock: "Switching lock remaining",
+    sync: "Setpoint synchronization",
+    events: "Events",
+    noEvents: "No events yet.",
+    allZones: "All zones",
+    scopeHelp:
+      "No zone selection = all zones. Lease rules apply only if a heating lease was active when the fault began.",
+    clock: "Time basis",
+    faultClock: "Since fault started",
+    leaseClock: "Since last heating lease",
+    mean: "Reference average",
+    power: "Actuator power consumption",
+    cycles: "Opening cycles",
+    hours: "Open duration",
+    filtered: "Smoothed temperature",
+    notificationText:
+      "All rules can be edited. Disabling notifications does not affect regulation or the watchdog.",
+    enabled: "Notifications enabled",
+    recovery: "Send recovery message",
+    destinations: "Recipients",
+    persistent:
+      "HA internal notifications are included automatically. Additional existing notify destinations can be selected.",
+    rule: "Rule",
+    after: "After (min)",
+    issues: "Triggers",
+    addRule: "Add rule",
+    test: "Test message",
+    testHint: "In simulation, the test message appears in the event log only.",
+    fault: "Fault",
+    info: "Information",
+    ruleName: "Name",
+    deleted: "Remove",
+    saveNotifications: "Save notifications",
+    noHistory:
+      "At least two samples are needed. In simulation, change values and advance time.",
+    recent: "Recent history since startup",
+    recorder:
+      "Native HA entities are recorded by the existing Recorder unless excluded. Older history is available through Home Assistant's History view.",
+    pendingText:
+      "Not yet verified: 24h timer, renewal without relay impulse, restart behavior, ST1820 offset and display.",
+    docsText:
+      "Simulation, monitoring and active control are separate operating modes. Setup starts without personal presets. Active control uses the official Shelly integration connection. Software tests use emulated devices; hardware tests are pending.",
+    safetyText:
+      "60/30 minutes apply to normal regulation transitions. Summer mode and switching off close immediately. Without a valid control temperature, the heating lease is not renewed and the last state remains until the local timeout.",
+    syncText:
+      "Setpoints are accepted after wall-device feedback. Offline commands are not queued. Offset synchronization uses a saved baseline to avoid adding corrections repeatedly. The current wall setpoint is adopted first after restarting.",
+    export: "Download configuration",
+    exportNote:
+      "The export contains zone names and device assignments. The file is downloaded locally only.",
+    errors: "Error",
+    connectionError:
+      "Connection failed. The displayed data may be out of date.",
+    retry: "Retry",
+    loading: "Loading HeatZone Pilot …",
+    editDisabled: "Switch the zone off before changing or removing it.",
+    failed: "Action failed",
+    removeConfirm:
+      "Remove this zone? Its configuration will be deleted; devices will not be changed.",
+    changed:
+      "The configuration changed in the meantime. Please close and reopen the form.",
+    monitorDelete:
+      "This removes the assignment; real outputs remain unchanged.",
+  },
+};
+
+export function chart(samples, lang = "de") {
+  if (!Array.isArray(samples) || samples.length < 2) return "";
+  const values = samples
+    .flatMap((s) => [s.temperature, s.target, s.wall])
+    .filter((v) => typeof v === "number" && Number.isFinite(v));
+  if (!values.length) return "";
+  const low = Math.floor(Math.min(...values) - 0.5),
+    high = Math.ceil(Math.max(...values) + 0.5);
+  const t0 = samples[0].time,
+    span = Math.max(1, samples.at(-1).time - t0);
+  const x = (t) => 45 + (710 * (t - t0)) / span;
+  const y = (v) => 175 - (145 * (v - low)) / Math.max(1, high - low);
+  const path = (key) => {
+    let pen = false;
+    return samples
+      .map((s) => {
+        const v = s[key];
+        if (typeof v !== "number" || !Number.isFinite(v)) {
+          pen = false;
+          return "";
+        }
+        const part = `${pen ? "L" : "M"}${x(s.time).toFixed(1)},${y(v).toFixed(1)}`;
+        pen = true;
+        return part;
+      })
+      .join(" ");
+  };
+  const ticks = Array.from({ length: 5 }, (_, i) => {
+    const v = low + ((high - low) * i) / 4;
+    return `<line x1="45" x2="755" y1="${y(v)}" y2="${y(v)}" stroke="currentColor" opacity=".12"/><text x="37" y="${y(v) + 4}" text-anchor="end">${v.toFixed(1)}°</text>`;
+  }).join("");
+  return `<svg viewBox="0 0 780 220" role="img" aria-label="${lang === "en" ? "Temperature history" : "Temperaturverlauf"}">
+    <g fill="currentColor" font-size="11">${ticks}<text x="45" y="204">0</text><text x="755" y="204" text-anchor="end">${duration(span)}</text></g>
+    <path d="${path("wall")}" fill="none" stroke="var(--hz-wall, #8a94a6)" stroke-width="1.5"/>
+    <path d="${path("target")}" fill="none" stroke="var(--hz-target, #c68a27)" stroke-width="2" stroke-dasharray="5 4"/>
+    <path d="${path("temperature")}" fill="none" stroke="var(--primary-color, #4d70e8)" stroke-width="2.5"/>
+  </svg>`;
+}

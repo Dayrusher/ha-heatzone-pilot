@@ -1,0 +1,183 @@
+"""Generate command traces from the original Python simulator for port parity."""
+
+import argparse
+import json
+import random
+from pathlib import Path
+
+from simulator import Simulator
+
+
+def fixtures():
+    cases = []
+
+    def run(name, commands):
+        simulator = Simulator()
+        trace = []
+        for action, payload in commands:
+            message = {"action": action, "payload": payload, "revision": simulator.engine.revision}
+            try:
+                # Snapshots include references to mutable input/config dictionaries.
+                # Freeze each checkpoint before the next command changes them.
+                expected = {"state": json.loads(json.dumps(simulator.command(message)))}
+            except (ValueError, TypeError, KeyError) as error:
+                expected = {"error": str(error)}
+            trace.append({"message": message, **expected})
+        cases.append({"name": name, "trace": trace})
+
+    for polarity in ("NC", "NO"):
+        for smoothing in (0, 600):
+            run(
+                f"{polarity} filter {smoothing}",
+                [
+                    (
+                        "save_zone",
+                        {
+                            "id": "a",
+                            "name": "Test",
+                            "polarity": polarity,
+                            "smoothing": smoothing,
+                            "temperature_mode": "references",
+                            "references": ["sensor.a", "sensor.b"],
+                            "fallback_offset": -1.5,
+                        },
+                    ),
+                    (
+                        "simulation_input",
+                        {
+                            "zone_id": "a",
+                            "values": {"wall": 23, "references": {"sensor.a": 19, "sensor.b": 19.4}},
+                        },
+                    ),
+                    ("advance", {"seconds": 3600}),
+                    ("simulation_input", {"zone_id": "a", "values": {"references": {"sensor.a": None}}}),
+                    ("advance", {"seconds": 900}),
+                    ("simulation_input", {"zone_id": "a", "values": {"references": {"sensor.b": None}}}),
+                    ("advance", {"seconds": 900}),
+                    ("simulation_input", {"zone_id": "a", "values": {"wall_online": False}}),
+                    ("target", {"zone_id": "a", "value": 23}),
+                    ("advance", {"seconds": 86460}),
+                    (
+                        "simulation_input",
+                        {
+                            "zone_id": "a",
+                            "values": {"wall_online": True, "references": {"sensor.a": 19, "sensor.b": 19}},
+                        },
+                    ),
+                    ("advance", {"seconds": 1800}),
+                    ("pause", {"value": True}),
+                    ("target", {"zone_id": "a", "value": 25}),
+                    ("summer", {"value": True}),
+                    ("advance", {"seconds": 86400}),
+                    ("pause", {"value": False}),
+                    ("summer", {"value": True}),
+                    ("summer", {"value": False}),
+                    ("advance", {"seconds": 1800}),
+                    ("enable", {"zone_id": "a", "value": False}),
+                    ("save_zone", {"id": "a", "name": "Umbenannt", "min_target": 25, "max_target": 30}),
+                    ("target", {"zone_id": "a", "value": 27.25}),
+                    ("delete_zone", {"zone_id": "a"}),
+                ],
+            )
+
+    run(
+        "validation",
+        [("save_zone", {"id": "a", "name": "A"})]
+        + [
+            ("save_zone", {"id": "invalid", "name": "B", **change})
+            for change in (
+                {"polarity": "invalid"},
+                {"min_on": -1},
+                {"name": ""},
+                {"target_step": 0.2},
+                {"references": ["sensor.a", "sensor.a"]},
+                {"temperature_mode": "references"},
+                {"min_target": 30, "max_target": 25},
+                {"lease_seconds": 600, "renew_seconds": 300},
+                {"min_on": True},
+                {"manual_offset": None},
+                {"name": "<script>" * 20},
+            )
+        ]
+        + [("target", {"zone_id": "a", "value": value}) for value in (35, None, True, "", 22.75)]
+        + [
+            ("simulation_input", {"zone_id": "a", "values": {"wall": 10, "humidity": 101}}),
+            ("simulation_input", {"zone_id": "a", "values": {"wall": None}}),
+            ("advance", {"seconds": -1}),
+            ("summer", {"value": "true"}),
+        ],
+    )
+    rules = [
+        {
+            "id": "r",
+            "name": "Meldung",
+            "after": 0,
+            "issues": ["reference_fallback", "no_temperature"],
+            "enabled": True,
+            "zones": ["a"],
+        }
+    ]
+    run(
+        "notification scope and recovery",
+        [
+            (
+                "save_zone",
+                {"id": "a", "name": "A", "temperature_mode": "references", "references": ["sensor.a"]},
+            ),
+            (
+                "save_zone",
+                {"id": "b", "name": "B", "temperature_mode": "references", "references": ["sensor.b"]},
+            ),
+            ("notifications", {"rules": rules}),
+            ("simulation_input", {"zone_id": "a", "values": {"references": {"sensor.a": None}}}),
+            ("simulation_input", {"zone_id": "b", "values": {"references": {"sensor.b": None}}}),
+            ("simulation_input", {"zone_id": "a", "values": {"references": {"sensor.a": 20}}}),
+            ("notifications", {"enabled": False, "rules": rules}),
+            (
+                "simulation_input",
+                {"zone_id": "a", "values": {"wall_online": False, "references": {"sensor.a": None}}},
+            ),
+            ("notifications", {"rules": []}),
+            ("notifications", {"targets": ["notify.phone"]}),
+            ("test_notification", {}),
+            ("delete_zone", {"zone_id": "a"}),
+        ],
+    )
+    rng = random.Random(29112026)
+    commands = [
+        ("save_zone", {"id": "a", "name": "A", "smoothing": 600}),
+        (
+            "save_zone",
+            {"id": "b", "name": "B", "polarity": "NO", "manual_offset": -1.5, "min_on": 0, "min_off": 0},
+        ),
+    ]
+    for _ in range(100):
+        zid = rng.choice(["a", "b"])
+        commands.extend(
+            [
+                (
+                    "simulation_input",
+                    {
+                        "zone_id": zid,
+                        "values": {
+                            "wall": rng.choice([18, 19.5, 21, 23, None]),
+                            "wall_online": rng.random() > 0.1,
+                            "actuator_online": rng.random() > 0.15,
+                        },
+                    },
+                ),
+                ("advance", {"seconds": rng.choice([0, 60, 300, 1800, 3600])}),
+            ]
+        )
+    run("deterministic mixed two-zone trace", commands)
+    return cases
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    data = fixtures()
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+    print(f"Generated {len(data)} traces, {sum(len(c['trace']) for c in data)} command checkpoints")

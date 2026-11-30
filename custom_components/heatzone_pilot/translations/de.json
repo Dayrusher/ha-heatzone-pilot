@@ -1,0 +1,37 @@
+{
+  "title": "HeatZone Pilot",
+  "config": {
+    "step": {
+      "user": {
+        "title": "HeatZone Pilot",
+        "description": "Beginne mit einer leeren Installation. Die Simulation verwendet ausschließlich virtuelle Geräte. Die Überwachung liest vorhandene ST1820- und Shelly-1PM-Gen3-Entitäten aus der offiziellen Shelly-Integration. Aktive Regelung steuert die zugeordneten Ventile und synchronisiert Wand-Sollwerte und Offsets. Die Simulation greift auf keine Geräte zu.",
+        "data": {
+          "mode": "Betriebsart"
+        },
+        "data_description": {
+          "mode": "Es werden keine Zonen automatisch angelegt. Die gewählte Betriebsart gilt für diese Installation."
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "HeatZone Pilot ist bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HeatZone Pilot",
+        "description": "Heizzonen, Sensor-Offsets, Benachrichtigungen und Regelparameter verwaltest du in der Seitenleiste unter HeatZone Pilot. Zum Wechsel der Betriebsart die Konfiguration exportieren, den Integrationseintrag entfernen und erneut hinzufügen. Die Konfiguration wird nicht automatisch importiert."
+      }
+    }
+  },
+  "selector": {
+    "mode": {
+      "options": {
+        "simulation": "Simulation — keine Hardware erforderlich",
+        "monitor": "Überwachung — reale Geräte, nur lesend",
+        "control": "Aktive Regelung — Ventile und Wandthermostate"
+      }
+    }
+  }
+}

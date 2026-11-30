@@ -1,0 +1,55 @@
+"""Version-contained bridge to the OFFICIAL Shelly integration's connection.
+
+HA has no public service for an atomic state + toggle_after command. Therefore
+this small compatibility boundary uses ShellyEntryData.rpc.device.call_rpc from
+HA Core 2026.11.3. No private hosts, credentials or additional sessions exist.
+"""
+
+import asyncio
+
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.helpers import entity_registry as er
+
+from .hardware import DeviceError
+
+READS = {"Shelly.GetStatus", "Switch.GetConfig", "Service.GetConfig", "Number.GetStatus"}
+WRITES = {"Switch.Set", "Switch.SetConfig", "Service.SetConfig", "Number.Set"}
+READS |= {"KVS.List", "KVS.Get"}
+WRITES |= {"KVS.Set"}
+
+
+class NativeShellyTransport:
+    def __init__(self, hass, *, enabled=False):
+        self.hass, self.enabled = hass, enabled
+
+    async def call(self, entity_id, method, params):
+        if method not in READS | WRITES or method in WRITES and not self.enabled:
+            raise DeviceError("hardware_writes_locked")
+        if (
+            method.startswith("KVS.")
+            and params.get("match" if method == "KVS.List" else "key") != "heatzone_pilot.offset_base.v1"
+        ):
+            raise DeviceError("unsupported_shelly_binding")
+        entity = er.async_get(self.hass).async_get(entity_id)
+        if entity is None or entity.platform != "shelly" or not entity.config_entry_id:
+            raise DeviceError("unsupported_shelly_binding")
+        entry = self.hass.config_entries.async_get_entry(entity.config_entry_id)
+        if entry is None or entry.domain != "shelly" or entry.state is not ConfigEntryState.LOADED:
+            raise DeviceError("shelly_not_loaded")
+        coordinator = getattr(getattr(entry, "runtime_data", None), "rpc", None)
+        device = getattr(coordinator, "device", None)
+        if device is None or getattr(coordinator, "last_update_success", True) is False:
+            raise DeviceError("shelly_connection_unavailable")
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state in ("unknown", "unavailable"):
+            raise DeviceError("shelly_connection_unavailable")
+        try:
+            async with asyncio.timeout(5):
+                result = await device.call_rpc(method, params)
+                if method in READS and not isinstance(result, dict):
+                    raise DeviceError("invalid_device_response")
+                return result
+        except DeviceError:
+            raise
+        except Exception as error:
+            raise DeviceError("device_command_failed") from error

@@ -1,0 +1,361 @@
+"""Exercise real control code against independent emulated Shelly firmware."""
+
+import json
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from device_emulator import CheckedTransport, DeviceEmulator
+from domain_loader import load
+
+core, hardware = load("core"), load("hardware")
+Engine, ActiveRunner = load("engine").Engine, load("active").ActiveRunner
+
+
+def config(**values):
+    return core.ZoneConfig.parse(
+        {
+            "id": "a",
+            "name": "A",
+            "thermostat": "climate.wall",
+            "actuator": "switch.actor",
+            "smoothing": 0,
+            **values,
+        },
+        simulation=False,
+    )
+
+
+class ProtocolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_malformed_status_and_missing_clock_never_confirm_a_lease(self):
+        for bad in (
+            None,
+            {"switch:0": [], "sys": {}},
+            {
+                "switch:0": {"output": True, "timer_duration": 86400, "timer_started_at": 1700000000},
+                "sys": {"unixtime": None},
+            },
+        ):
+            with self.subTest(response=bad):
+                fake = DeviceEmulator()
+                original = fake.call
+
+                async def damaged(entity, method, params):
+                    return bad if method == "Shelly.GetStatus" else await original(entity, method, params)
+
+                fake.call = damaged
+                protocol = hardware.ShellyProtocol(CheckedTransport(fake, hardware.DeviceError))
+                with self.assertRaises(hardware.DeviceError):
+                    await protocol.set_valve(config(), True)
+                self.assertFalse(fake.relay)
+
+    async def test_unconfirmed_safe_configuration_never_opens_output(self):
+        fake = DeviceEmulator()
+        original = fake.call
+
+        async def reject_configuration(entity, method, params):
+            return (
+                {"restart_required": False}
+                if method == "Switch.SetConfig"
+                else await original(entity, method, params)
+            )
+
+        fake.call = reject_configuration
+        with self.assertRaisesRegex(hardware.DeviceError, "actuator_config_not_confirmed"):
+            await hardware.ShellyProtocol(CheckedTransport(fake, hardware.DeviceError)).prepare(config())
+        self.assertFalse(any(c[1] == "Switch.Set" for c in fake.calls))
+
+    async def test_nc_and_no_use_local_timer_without_pulse_when_renewed(self):
+        for polarity in ("NC", "NO"):
+            with self.subTest(polarity=polarity):
+                fake = DeviceEmulator(polarity=polarity)
+                protocol = hardware.ShellyProtocol(CheckedTransport(fake, hardware.DeviceError))
+                cfg = config(polarity=polarity)
+                await protocol.prepare(cfg)
+                self.assertEqual(fake.actor_config["initial_state"], "off" if polarity == "NC" else "on")
+                result = await protocol.set_valve(cfg, True)
+                self.assertEqual(result.remaining, 86400)
+                transitions = fake.transitions
+                fake.advance(300)
+                await protocol.set_valve(cfg, True)
+                self.assertEqual(fake.transitions, transitions)
+                self.assertEqual(fake.deadline, 86700)
+                fake.advance(86400)
+                self.assertEqual(fake.relay, polarity == "NO")
+                self.assertFalse((await protocol.actor_status(cfg)).opened)
+
+    async def test_close_cancels_flip_back_timer_for_both_polarities(self):
+        for polarity in ("NC", "NO"):
+            with self.subTest(polarity=polarity):
+                fake = DeviceEmulator(polarity=polarity)
+                protocol = hardware.ShellyProtocol(CheckedTransport(fake, hardware.DeviceError))
+                cfg = config(polarity=polarity)
+                await protocol.set_valve(cfg, True)
+                await protocol.set_valve(cfg, False)
+                fake.advance(172800)
+                self.assertIsNone(fake.deadline)
+                self.assertEqual(fake.relay, polarity == "NO")
+
+    async def test_missing_timer_is_rejected_and_closing_is_attempted(self):
+        fake = DeviceEmulator()
+        fake.discard_timer = True
+        protocol = hardware.ShellyProtocol(CheckedTransport(fake, hardware.DeviceError))
+        with self.assertRaisesRegex(hardware.DeviceError, "lease_not_confirmed"):
+            await protocol.set_valve(config(), True)
+        self.assertFalse(fake.relay)
+        self.assertEqual(fake.calls[-1][2], {"id": 0, "on": False})
+
+    async def test_fahrenheit_offset_is_delta_and_virtual_numbers_stay_celsius(self):
+        fake = DeviceEmulator(raw=23, offset=1, unit="F")
+        protocol = hardware.ShellyProtocol(CheckedTransport(fake, hardware.DeviceError))
+        reading = await protocol.wall(config())
+        self.assertEqual((reading["temperature"], reading["offset"]), (24, 1))
+        await protocol.set_offset(config(), -1.5, "F")
+        self.assertAlmostEqual(fake.offset, -1.5)
+
+
+class ActiveTests(unittest.IsolatedAsyncioTestCase):
+    def make(self, fake=None, **values):
+        fake = fake or DeviceEmulator()
+        engine = Engine(simulation=False, control=True)
+        engine.put_zone(config(**values).to_dict())
+        save = AsyncMock()
+        runner = ActiveRunner(engine, fake, CheckedTransport(fake, hardware.DeviceError), save)
+        return fake, engine, runner, save
+
+    async def test_first_command_requires_confirmed_output_and_timer(self):
+        fake, engine, runner, _ = self.make()
+        await runner.cycle(0)
+        self.assertTrue(fake.relay)
+        self.assertEqual(engine.controllers["a"].state.lease_deadline, 86400)
+        self.assertEqual(engine.executions["a"]["status"], "confirmed")
+
+    async def test_failed_timer_never_publishes_a_new_lease(self):
+        fake, engine, runner, _ = self.make()
+        fake.discard_timer = True
+        await runner.cycle(0)
+        self.assertFalse(engine.controllers["a"].state.opened)
+        self.assertIsNone(engine.controllers["a"].state.lease_deadline)
+        self.assertEqual(engine.executions["a"]["status"], "error")
+
+    async def test_reference_fallback_renews_but_no_temperature_does_not(self):
+        fake, engine, runner, _ = self.make(temperature_mode="references", references=["sensor.ref"])
+        fake.references = {"sensor.ref": 20}
+        await runner.cycle(0)
+        fake.references = {"sensor.ref": None}
+        fake.advance(300)
+        await runner.cycle(300)
+        state = engine.controllers["a"].state
+        self.assertEqual(state.temperature.source, "fallback")
+        self.assertEqual(state.temperature.severity, "info")
+        self.assertEqual(state.lease_deadline, 86700)
+        fake.wall_online = False
+        fake.advance(300)
+        await runner.cycle(600)
+        self.assertIsNone(engine.controllers["a"].state.temperature.value)
+        self.assertEqual(fake.deadline, 86700)
+        fake.advance(86100)
+        await runner.cycle(86700)
+        self.assertFalse(fake.relay)
+        self.assertFalse(engine.controllers["a"].state.opened)
+
+    async def test_summer_closes_before_minimum_on(self):
+        fake, engine, runner, _ = self.make()
+        await runner.cycle(0)
+        engine.summer = True
+        fake.advance(30)
+        await runner.cycle(30)
+        self.assertFalse(fake.relay)
+        self.assertIsNone(fake.deadline)
+
+    async def test_setpoint_acknowledgement_and_physical_edit(self):
+        fake, engine, runner, _ = self.make()
+        await runner.cycle(0)
+        engine.set_target("a", 23)
+        self.assertEqual(engine.controllers["a"].state.target, 21)
+        await runner.target("a")
+        await runner.cycle(1)
+        self.assertEqual(engine.controllers["a"].state.target, 23)
+        self.assertIsNone(engine.sync["a"].pending)
+        fake.target = 22
+        await runner.cycle(2)
+        self.assertEqual(engine.controllers["a"].state.target, 22)
+
+    async def test_offline_setpoint_is_not_queued(self):
+        fake, engine, runner, _ = self.make()
+        fake.wall_online = False
+        await runner.cycle(0)
+        before = len(fake.calls)
+        with self.assertRaises(core.ValidationError):
+            engine.set_target("a", 23)
+        self.assertIsNone(engine.sync["a"].pending)
+        self.assertEqual(len(fake.calls), before)
+
+    async def test_offset_is_not_added_again_after_report_or_restart(self):
+        fake, engine, runner, save = self.make(DeviceEmulator(raw=23, offset=1), manual_offset=-1)
+        await runner.cycle(0)
+        self.assertGreater(save.await_count, 0)
+        self.assertEqual(fake.offset, 0)
+        self.assertEqual(engine.controllers["a"].state.temperature.value, 23)
+        # The old sensor report remains valid during the offset config ACK.
+        await runner.cycle(1)
+        self.assertEqual(engine.controllers["a"].state.temperature.value, 23)
+        fake.advance(30)
+        await runner.cycle(30)
+        self.assertEqual(engine.controllers["a"].state.temperature.value, 23)
+        saved = json.loads(json.dumps(engine.export()))
+        restored = Engine(simulation=False, control=True)
+        restored.restore(saved)
+        restarted = ActiveRunner(restored, fake, CheckedTransport(fake, hardware.DeviceError), AsyncMock())
+        fake.advance(30)
+        await restarted.cycle(0)
+        self.assertEqual(fake.offset, 0)
+        self.assertEqual(restored.controllers["a"].state.temperature.value, 23)
+        writes = [c for c in fake.calls if c[1] == "Service.SetConfig"]
+        self.assertEqual(len(writes), 1)
+
+    async def test_reference_display_offset_uses_raw_not_already_corrected_value(self):
+        fake, engine, runner, _ = self.make(
+            DeviceEmulator(raw=23, offset=1), temperature_mode="references", references=["sensor.ref"]
+        )
+        fake.references = {"sensor.ref": 20}
+        await runner.cycle(0)
+        self.assertEqual(fake.offset, -3)
+        fake.advance(30)
+        await runner.cycle(30)
+        self.assertEqual(fake.reported, 20)
+        self.assertEqual(engine.controllers["a"].state.temperature.value, 20)
+        self.assertEqual(len([c for c in fake.calls if c[1] == "Service.SetConfig"]), 1)
+
+    async def test_recreating_entry_keeps_device_calibration_anchor(self):
+        fake, _, runner, _ = self.make(DeviceEmulator(raw=23, offset=1), manual_offset=-1)
+        await runner.cycle(0)
+        fake.advance(30)
+        _, new_engine, new_runner, _ = self.make(fake, manual_offset=-1)
+        await new_runner.cycle(0)
+        self.assertEqual(fake.offset, 0)
+        self.assertEqual(new_engine.calibrations["a"].baseline, 1)
+        self.assertEqual(new_engine.controllers["a"].state.temperature.value, 23)
+
+    async def test_missing_calibration_anchor_does_not_invalidate_valid_wall_temperature(self):
+        fake, engine, runner, _ = self.make()
+        fake.kvs["heatzone_pilot.offset_base.v1"] = {"schema": 999}
+        await runner.cycle(0)
+        self.assertEqual(engine.controllers["a"].state.temperature.value, 20)
+        self.assertTrue(fake.relay)
+        self.assertEqual(engine.executions["a"]["offset_issue"], "offset_baseline_unavailable")
+        self.assertFalse(any(call[1] == "Service.SetConfig" for call in fake.calls))
+
+    async def test_calibration_rpc_failure_keeps_valid_native_st1820_measurement(self):
+        fake, engine, runner, _ = self.make(manual_offset=-1)
+        original_call = runner.protocol.transport.call
+
+        async def metadata_failure(entity, method, params):
+            if method == "Service.GetConfig":
+                raise hardware.DeviceError("device_command_failed")
+            return await original_call(entity, method, params)
+
+        runner.protocol.transport.call = metadata_failure
+        await runner.cycle(0)
+        self.assertEqual(engine.controllers["a"].state.temperature.value, 20)
+        self.assertIsNone(engine.controllers["a"].state.temperature.issue)
+        self.assertTrue(fake.relay)
+        self.assertEqual(engine.executions["a"]["offset_issue"], "using_reported_temperature")
+
+    async def test_failed_zone_does_not_block_an_independent_healthy_zone(self):
+        devices = {"a": DeviceEmulator(), "b": DeviceEmulator()}
+        devices["a"].actor_online = devices["a"].wall_online = False
+        engine = Engine(simulation=False, control=True)
+        for zid in devices:
+            engine.put_zone(config(id=zid, thermostat=f"climate.{zid}", actuator=f"switch.{zid}").to_dict())
+
+        class Multiplexer:
+            async def call(self, entity, method, params):
+                fake = devices[entity.split(".")[1]]
+                return await CheckedTransport(fake, hardware.DeviceError).call(entity, method, params)
+
+            def read(self, cfg):
+                return devices[cfg.id].read(cfg)
+
+        connection = Multiplexer()
+        runner = ActiveRunner(engine, connection, connection, AsyncMock())
+        await runner.cycle(0)
+        self.assertFalse(devices["a"].relay)
+        self.assertTrue(devices["b"].relay)
+        self.assertIsNone(engine.controllers["a"].state.lease_deadline)
+        self.assertEqual(engine.executions["a"]["status"], "error")
+        self.assertEqual(engine.executions["b"]["status"], "confirmed")
+
+    async def test_display_offset_updates_are_rate_limited_and_range_limited(self):
+        fake, engine, runner, _ = self.make(
+            DeviceEmulator(raw=23), temperature_mode="references", references=["sensor.ref"]
+        )
+        fake.references = {"sensor.ref": 20}
+        await runner.cycle(0)
+        fake.advance(30)
+        fake.references = {"sensor.ref": 21}
+        await runner.cycle(30)
+        self.assertEqual(fake.offset, -3)
+        self.assertEqual(engine.calibrations["a"].status, "offset_rate_limited")
+        fake.advance(900)
+        await runner.cycle(930)
+        self.assertEqual(fake.offset, -2)
+        fake.advance(900)
+        fake.references = {"sensor.ref": 10}
+        await runner.cycle(1830)
+        self.assertEqual(fake.offset, -2)
+        self.assertEqual(engine.controllers["a"].state.temperature.value, 10)
+        self.assertEqual(engine.calibrations["a"].status, "device_offset_range")
+
+    async def test_unreachable_actor_does_not_publish_successful_shutdown(self):
+        fake, engine, runner, _ = self.make()
+        await runner.cycle(0)
+        deadline = engine.controllers["a"].state.lease_deadline
+        fake.actor_online = False
+        engine.set_enabled("a", False)
+        fake.advance(30)
+        await runner.cycle(30)
+        self.assertTrue(fake.relay)
+        self.assertTrue(engine.controllers["a"].state.opened)
+        self.assertEqual(engine.controllers["a"].state.lease_deadline, deadline)
+        self.assertEqual(engine.executions["a"]["status"], "error")
+
+    async def test_new_control_zone_output_is_unknown_until_observed(self):
+        fake, engine, runner, _ = self.make()
+        self.assertIsNone(engine.controllers["a"].state.opened)
+        fake.actor_online = False
+        await runner.cycle(0)
+        self.assertIsNone(engine.controllers["a"].state.opened)
+        self.assertIsNone(engine.controllers["a"].state.relay)
+        self.assertIsNone(engine.controllers["a"].state.lease_deadline)
+
+    async def test_monitor_and_simulation_cannot_restore_control_mode(self):
+        _, active, _, _ = self.make()
+        for simulation in (True, False):
+            isolated = Engine(simulation=simulation)
+            isolated.restore(active.export())
+            self.assertFalse(isolated.control)
+            self.assertFalse(isolated.snapshot()["hardware_writes"])
+
+    async def test_repeated_failed_timer_keeps_fault_clock_and_does_not_emit_false_recovery(self):
+        fake, engine, runner, _ = self.make()
+        fake.discard_timer = True
+        for now in range(0, 901, 30):
+            if now:
+                fake.advance(30)
+            await runner.cycle(now)
+        self.assertEqual(len(engine.outbox), 1)
+        self.assertEqual(engine.outbox[0]["issue"], "actuator_unavailable")
+        self.assertNotEqual(engine.outbox[0]["rule"], "recovery")
+        self.assertEqual(len([c for c in fake.calls if c[1] == "Switch.Set" and c[2]["on"]]), 1)
+
+    async def test_closed_valve_with_a_flip_back_timer_has_timer_cancelled(self):
+        fake, engine, runner, _ = self.make(DeviceEmulator(raw=24))
+        await fake.call("switch.actor", "Switch.Set", {"id": 0, "on": False, "toggle_after": 60})
+        await runner.cycle(0)
+        self.assertIsNone(fake.deadline)
+        fake.advance(120)
+        self.assertFalse(fake.relay)
+        self.assertFalse(engine.controllers["a"].state.opened)

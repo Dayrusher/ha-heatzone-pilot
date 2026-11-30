@@ -1,0 +1,783 @@
+import {
+  esc,
+  temperature,
+  duration,
+  label,
+  TEXT,
+  chart,
+  errorText,
+} from "./model.js";
+
+const ISSUE_TYPES = [
+  "reference_partial",
+  "reference_fallback",
+  "no_temperature",
+  "actuator_unavailable",
+  "sync_error",
+];
+const DEFAULTS = {
+  name: "",
+  group: "",
+  thermostat: "",
+  actuator: "",
+  references: [],
+  polarity: "NC",
+  temperature_mode: "manual",
+  manual_offset: 0,
+  fallback_offset: 0,
+  min_on: 3600,
+  min_off: 1800,
+  cold_tolerance: 0.3,
+  hot_tolerance: 0.2,
+  smoothing: 600,
+  max_age: 1800,
+  min_target: 5,
+  max_target: 30,
+  target_step: 0.5,
+  lease_seconds: 86400,
+  renew_seconds: 300,
+};
+const SCALE = {
+  min_on: 60,
+  min_off: 60,
+  smoothing: 60,
+  max_age: 60,
+  lease_seconds: 3600,
+  renew_seconds: 60,
+};
+const newId = () =>
+  globalThis.crypto?.randomUUID?.().replaceAll("-", "") ??
+  `z${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+
+export class HeatZonePilotPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._lang = "de";
+    this._page = "overview";
+    this._state = null;
+    this._dialog = null;
+    this._error = "";
+    this._busy = false;
+    this._selected = "";
+    this.shadowRoot.addEventListener("click", (e) => this._click(e));
+    this.shadowRoot.addEventListener("change", (e) => {
+      if (e.target.name === "language") {
+        this._lang = e.target.value;
+        this._render();
+      }
+      if (e.target.name === "selectedZone") {
+        this._selected = e.target.value;
+        this._render();
+      }
+    });
+    this.shadowRoot.addEventListener("submit", (e) => {
+      e.preventDefault();
+    });
+    this.shadowRoot.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && this._dialog) this._close();
+      if (e.key === "Tab" && this._dialog) {
+        const elements = [
+          ...this.shadowRoot.querySelectorAll(
+            ".dialog button:not(:disabled), .dialog input:not(:disabled), .dialog select:not(:disabled)",
+          ),
+        ];
+        const first = elements[0],
+          last = elements.at(-1),
+          active = this.shadowRoot.activeElement;
+        if (e.shiftKey && (active === first || !elements.includes(active))) {
+          e.preventDefault();
+          last?.focus();
+        } else if (!e.shiftKey && active === last) {
+          e.preventDefault();
+          first?.focus();
+        }
+      }
+    });
+  }
+  set hass(value) {
+    this._hass = value;
+    if (!this._languageSet) {
+      this._lang = value?.language?.startsWith("en") ? "en" : "de";
+      this._languageSet = true;
+    }
+    if (this.isConnected && !this._state && !this._busy) this._refresh();
+  }
+  get hass() {
+    return this._hass;
+  }
+  connectedCallback() {
+    this._render();
+    this._timer = setInterval(() => {
+      if (!this._dialog && !this._busy) this._refresh();
+    }, 5000);
+    if (this._hass && !this._state) this._refresh();
+  }
+  disconnectedCallback() {
+    clearInterval(this._timer);
+  }
+  t(key) {
+    return TEXT[this._lang][key] ?? key;
+  }
+  l(key) {
+    return label(key, this._lang);
+  }
+  get zone() {
+    return (
+      this._state?.zones.find((z) => z.config.id === this._selected) ??
+      this._state?.zones[0]
+    );
+  }
+  async _refresh() {
+    if (this._hass && !this._busy) await this._request("get");
+  }
+  async _request(action, payload = {}, revision = this._state?.revision) {
+    if (!this._hass) return false;
+    this._busy = true;
+    try {
+      const msg = { type: "heatzone_pilot/request", action, payload };
+      if (action !== "get") msg.revision = revision;
+      this._state = await this._hass.callWS(msg);
+      this._error = "";
+      return true;
+    } catch (err) {
+      const message = String(err?.message ?? err?.error?.message ?? err);
+      this._error = errorText(message, this._lang);
+      return false;
+    } finally {
+      this._busy = false;
+      if (this.isConnected) this._render();
+    }
+  }
+  _button(action, text, options = "") {
+    return `<button type="button" data-action="${action}" ${options}>${esc(text)}</button>`;
+  }
+  _field(
+    name,
+    text,
+    value,
+    { type = "number", min, max, step = "any", required = true } = {},
+  ) {
+    return `<label class="field"><span>${esc(text)}</span><input name="${esc(name)}" type="${type}" value="${esc(value)}" ${required ? "required" : ""} ${min != null ? `min="${min}"` : ""} ${max != null ? `max="${max}"` : ""} ${type === "number" ? `step="${step}"` : ""} ${type === "text" ? 'maxlength="100"' : ""}></label>`;
+  }
+  _select(name, text, value, options, { multiple = false } = {}) {
+    const values = Array.isArray(value) ? value : [value];
+    return `<label class="field"><span>${esc(text)}</span><select name="${esc(name)}" ${multiple ? 'multiple size="4"' : ""}>${options.map((o) => `<option value="${esc(o.value)}" ${values.includes(o.value) ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select></label>`;
+  }
+  _check(name, text, value) {
+    return `<label class="check"><input type="checkbox" name="${esc(name)}" ${value ? "checked" : ""}>${esc(text)}</label>`;
+  }
+  _render() {
+    const s = this._state;
+    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${new URL("panel.css", import.meta.url).href}">
+      <header><div class="brand">${this._button("menu", "☰", 'class="menu" aria-label="Home Assistant menu"')}<div class="brand-icon">⌁</div><div><strong>HeatZone <span>Pilot</span></strong><small>Advanced Heating Management</small></div></div>
+      <div class="header-right"><span class="version">${esc(s?.version ?? "")}</span><select name="language" aria-label="Language"><option value="de" ${this._lang === "de" ? "selected" : ""}>DE</option><option value="en" ${this._lang === "en" ? "selected" : ""}>EN</option></select></div></header>
+      <nav aria-label="HeatZone Pilot">${["overview", "zones", "live", "history", "notifications", "help"].map((p) => this._button(`page:${p}`, this.t(p), `class="nav ${this._page === p ? "active" : ""}" aria-current="${this._page === p ? "page" : "false"}"`)).join("")}</nav>
+      <main>${
+        s
+          ? `<div class="mode-row"><span class="badge ${s.simulation ? "sim" : "monitor"}">${esc(this.t(s.mode === "control" ? "control" : s.simulation ? "simulation" : "monitor"))}</span><span class="subtle">${s.simulation ? `${this.t("elapsed")}: ${duration(s.now)}` : this.t("hardwarePending")}</span></div>
+        <div class="notice">${esc(this.t(s.mode === "control" ? "controlNotice" : s.simulation ? "simNotice" : "monitorNotice"))}</div>`
+          : ""
+      }
+      ${this._error ? `<div class="error" role="alert">${esc(this._error)} ${this._button("retry", this.t("retry"))}</div>` : ""}
+      ${s ? this._content() : `<div class="empty"><div class="spinner"></div><h2>${esc(this.t("loading"))}</h2></div>`}</main>
+      ${this._dialog ? this._dialogHtml() : ""}`;
+    if (this._dialog)
+      requestAnimationFrame(() =>
+        this.shadowRoot
+          .querySelector('.dialog input:not([type="checkbox"]), .dialog button')
+          ?.focus({ preventScroll: true }),
+      );
+  }
+  _content() {
+    if (this._page === "notifications") return this._notifications();
+    if (this._page === "help") return this._help();
+    if (!this._state.zones.length)
+      return `<section class="empty"><div class="empty-icon">⌂</div><h1>${esc(this.t("empty"))}</h1><p>${esc(this.t("emptyText"))}</p>${this._button("add", this.t("add"), 'class="primary"')}</section>`;
+    if (this._page === "live") return this._live();
+    if (this._page === "history") return this._history();
+    return this._overview();
+  }
+  _overview() {
+    const s = this._state,
+      groups = new Map();
+    for (const z of s.zones) {
+      const g = z.config.group || this.t("zones");
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(z);
+    }
+    return `<div class="section-head"><div><h1>${esc(this.t(this._page))}</h1><p class="subtle">${s.zones.length} ${esc(this.t("zones"))}</p></div><div class="actions">${this._button("summer", `${this.t("summer")}: ${this.t(s.summer ? "on" : "off")}`, `${!s.controls_allowed ? "disabled" : ""} aria-pressed="${s.summer}"`)}${this._button("add", this.t("add"), 'class="primary"')}</div></div>
+      ${[...groups].map(([group, zones]) => `<section><h2 class="group-title">${esc(group)}</h2><div class="zone-grid">${zones.map((z) => this._zoneCard(z)).join("")}</div></section>`).join("")}`;
+  }
+  _zoneCard(z) {
+    const c = z.config,
+      s = z.state,
+      sim = this._state.controls_allowed;
+    return `<article class="card zone-card ${s.opened ? "heating" : ""}"><div class="card-top"><h3>${esc(c.name)}</h3><span class="polarity">${esc(c.polarity)}</span></div>
+      <div class="temp">${temperature(s.temperature.value)}</div><div class="source">${esc(this.l(s.temperature.source))}</div>
+      <div class="setpoint"><span>${esc(this.t("target"))}</span><strong>${temperature(s.target)}</strong></div>
+      <div class="state"><span class="dot ${s.opened ? "warm" : ""}"></span>${esc(this.l(s.reason))}</div>
+      ${s.temperature.issue ? `<div class="inline-note ${s.temperature.severity === "alarm" ? "alarm" : ""}">${esc(this.l(s.temperature.issue))}</div>` : ""}
+      <div class="card-actions">${this._button(`target:${c.id}`, this.t("target"), !sim ? "disabled" : "")}${this._button(`edit:${c.id}`, this.t("edit"))}${this._button(`live:${c.id}`, this.t("live"))}</div>
+      ${this._page === "zones" ? `<div class="card-actions">${this._button(`enable:${c.id}`, this.t(s.enabled ? "off" : "on"), !sim ? "disabled" : "")}${this._button(`delete:${c.id}`, this.t("remove"), 'class="danger"')}</div>` : ""}</article>`;
+  }
+  _zonePicker() {
+    return this._select(
+      "selectedZone",
+      this.t("zone"),
+      this.zone?.config.id,
+      this._state.zones.map((z) => ({
+        value: z.config.id,
+        label: z.config.name,
+      })),
+    );
+  }
+  _simulationTools() {
+    const s = this._state;
+    if (!s.simulation) return "";
+    return `<section class="card sim-tools"><div><h3>${esc(this.t("simulation"))}</h3><p class="subtle">${s.paused ? esc(this.t("paused")) : `${this.t("elapsed")}: ${duration(s.now)}`}</p></div>
+      <div class="actions">${this._button("sim", this.t("input"))}${this._button("pause", this.t(s.paused ? "resume" : "pause"), `aria-pressed="${s.paused}"`)}${this._button("advance:60", this.t("plusMinute"))}${this._button("advance:3600", this.t("plusHour"))}${this._button("advance:86400", this.t("plusDay"))}</div></section>`;
+  }
+  _live() {
+    const z = this.zone,
+      s = z.state,
+      inp = z.inputs;
+    const rows = [
+      [
+        "power",
+        typeof inp.power === "number" ? `${inp.power.toFixed(1)} W` : "—",
+      ],
+      ["source", this.l(s.temperature.source)],
+      ["wall", temperature(inp.wall_reported ?? inp.wall)],
+      ["deviceOffset", temperature(inp.device_offset)],
+      [
+        "calibration",
+        z.execution?.offset_issue
+          ? this.l(z.execution.offset_issue)
+          : z.calibration
+            ? this.l(z.calibration)
+            : "—",
+      ],
+      [
+        "execution",
+        z.execution
+          ? z.execution.issue
+            ? errorText(z.execution.issue, this._lang)
+            : this.l(z.execution.status)
+          : "—",
+      ],
+      ["mean", temperature(s.temperature.reference_mean)],
+      ["filtered", temperature(s.filtered)],
+      ["relay", s.relay == null ? "—" : this.t(s.relay ? "on" : "off")],
+      ["remaining", duration(s.lease_remaining)],
+      ["lock", duration(s.blocked_seconds)],
+      ["sync", this.l(z.sync.status)],
+      ["hours", this._state.simulation ? duration(s.heating_seconds) : "—"],
+      ["cycles", this._state.simulation ? s.cycles : "—"],
+    ];
+    return `<div class="section-head"><h1>${esc(this.t("live"))}</h1>${this._zonePicker()}</div>${this._simulationTools()}
+      <div class="live-grid"><section class="card"><div class="card-top"><h2>${esc(z.config.name)}</h2><span class="badge">${esc(z.config.polarity)}</span></div>
+      <div class="metric-grid"><div><small>${esc(this.t("actual"))}</small><div class="temp">${temperature(s.temperature.value)}</div></div><div><small>${esc(this.t("target"))}</small><div class="temp secondary">${temperature(s.target)}</div></div></div>
+      <div class="decision">${esc(this.l(s.reason))}</div><dl>${rows.map(([key, value]) => `<div><dt>${esc(this.t(key))}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl></section>
+      <section class="card"><h2>${esc(this.t("events"))}</h2>${this._events(z.config.id)}</section></div>`;
+  }
+  _events(zoneId = null) {
+    const events = this._state.events
+      .filter((e) => !zoneId || e.zone_id === zoneId || !e.zone_id)
+      .slice(0, 35);
+    return events.length
+      ? `<ol class="event-list">${events.map((e) => `<li><time>${esc(new Date(e.at).toLocaleTimeString(this._lang, { hour: "2-digit", minute: "2-digit", second: "2-digit" }))}${e.simulation_seconds != null ? `<small>+${duration(e.simulation_seconds)}</small>` : ""}</time><span class="${e.severity === "alarm" ? "alarm" : ""}">${e.notification ? `${esc(e.notification.rule === "recovery" ? this.l("recovery") : e.notification.rule)}: ${esc(this.l(e.notification.issue))}` : esc(this.l(e.message))}</span></li>`).join("")}</ol>`
+      : `<p class="subtle">${esc(this.t("noEvents"))}</p>`;
+  }
+  _history() {
+    const z = this.zone,
+      svg = chart(z.history, this._lang);
+    return `<div class="section-head"><h1>${esc(this.t("history"))}</h1>${this._zonePicker()}</div>${this._simulationTools()}
+      <section class="card"><h2>${esc(z.config.name)}</h2><p class="subtle">${esc(this.t("recent"))}</p>${svg || `<p>${esc(this.t("noHistory"))}</p>`}
+      <div class="legend"><span class="control-line">${esc(this.t("actual"))}</span><span class="target-line">${esc(this.t("target"))}</span><span class="wall-line">${esc(this.t("wall"))}</span></div><p class="subtle">${esc(this.t("recorder"))}</p></section>`;
+  }
+  _notifications() {
+    const n = this._state.notifications;
+    return `<div class="section-head"><h1>${esc(this.t("notifications"))}</h1>${this._button("notifications:edit", this.t("edit"), 'class="primary"')}</div>
+      <p>${esc(this.t("notificationText"))}</p><section class="card"><div class="card-top"><h2>${esc(this.t("status"))}</h2><span class="badge">${this.t(n.enabled ? "on" : "off")}</span></div>
+      <dl><div><dt>${esc(this.t("recovery"))}</dt><dd>${this.t(n.recovery ? "on" : "off")}</dd></div><div><dt>${esc(this.t("destinations"))}</dt><dd>${n.targets.length ? esc(n.targets.join(", ")) : "Home Assistant"}</dd></div></dl>
+      <div class="table-wrap"><table><thead><tr><th>${esc(this.t("rule"))}</th><th>${esc(this.t("after"))}</th><th>${esc(this.t("clock"))}</th><th>${esc(this.t("issues"))}</th></tr></thead><tbody>${n.rules.map((r) => `<tr><td>${esc(r.name)} ${!r.enabled ? `(${this.t("off")})` : ""}</td><td>${r.after / 60}</td><td>${esc(this.t(r.clock === "lease" ? "leaseClock" : "faultClock"))}</td><td>${r.issues.map((i) => esc(this.l(i))).join(", ")}</td></tr>`).join("")}</tbody></table></div>
+      ${this._button("test_notification", this.t("test"))}<p class="subtle">${esc(this.t("testHint"))}</p></section><section class="card"><h2>${esc(this.t("events"))}</h2>${this._events()}</section>`;
+  }
+  _help() {
+    return `<h1>${esc(this.t("help"))}</h1><div class="live-grid"><section class="card"><h2>HeatZone Pilot ${esc(this._state.version)}</h2><p>${esc(this.t("docsText"))}</p><p>${esc(this.t("safetyText"))}</p><p>${esc(this.t("syncText"))}</p></section>
+      <section class="card"><h2>${esc(this.t("hardwarePending"))}</h2><p>${esc(this.t("pendingText"))}</p><dl>${Object.keys(
+        this._state.hardware_checks,
+      )
+        .map(
+          (key) =>
+            `<div><dt>${esc(this.l(key))}</dt><dd>${esc(this.t("hardwarePending"))}</dd></div>`,
+        )
+        .join("")}</dl></section></div>
+      <section class="card"><h2>${esc(this.t("export"))}</h2><p>${esc(this.t("exportNote"))}</p>${this._button("export", this.t("export"))}</section>`;
+  }
+  _dialogHtml() {
+    const d = this._dialog;
+    let content = "",
+      actions = "",
+      title = "";
+    if (d.kind === "wizard") return this._wizardHtml();
+    if (d.kind === "target") {
+      const z = this._state.zones.find((z) => z.config.id === d.zoneId);
+      title = `${this.t("target")} · ${z.config.name}`;
+      content = this._field("value", this.t("target"), z.state.target, {
+        min: z.config.min_target,
+        max: z.config.max_target,
+        step: z.config.target_step,
+      });
+      actions = this._button("target:save", this.t("save"), 'class="primary"');
+    } else if (d.kind === "sim") {
+      const z = this.zone,
+        inp = z.inputs;
+      title = this.t("input");
+      content = `<div class="form-grid">${this._field("wall", this.t("wall"), inp.wall ?? 21, { min: -40, max: 85 })}${this._field("target", this.t("wallTarget"), inp.target ?? 21, { min: z.config.min_target, max: z.config.max_target, step: z.config.target_step })}${this._field("humidity", this.t("humidity"), inp.humidity ?? 45, { min: 0, max: 100 })}</div>${this._check("wall_online", this.t("online"), inp.wall_online)}${this._check("actuator_online", this.t("actorOnline"), inp.actuator_online)}
+        ${z.config.references.map((ref, i) => `<div class="reference-input">${this._field(`ref_${i}`, `${this.t("reference")} ${i + 1}`, inp.references[ref] ?? 21, { min: -40, max: 85 })}${this._check(`fail_${i}`, this.t("unavailable"), inp.references[ref] == null)}</div>`).join("")}`;
+      actions = this._button("sim:save", this.t("save"), 'class="primary"');
+    } else if (d.kind === "delete") {
+      title = this.t("remove");
+      content = `<p>${esc(this.t("removeConfirm"))}</p>${!this._state.controls_allowed ? `<p>${esc(this.t("monitorDelete"))}</p>` : ""}`;
+      actions = this._button(
+        "delete:confirm",
+        this.t("remove"),
+        'class="danger"',
+      );
+    } else if (d.kind === "notifications") return this._notificationDialog();
+    return this._modal(
+      title,
+      `<form id="dialogForm">${content}</form>`,
+      `${this._button("cancel", this.t("cancel"))}${actions}`,
+    );
+  }
+  _modal(title, content, actions) {
+    return `<div class="overlay"><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialogTitle"><div class="dialog-title"><h2 id="dialogTitle">${esc(title)}</h2>${this._button("cancel", "×", `aria-label="${esc(this.t("close"))}" class="icon-button"`)}</div>${this._error ? `<div class="error" role="alert">${esc(this._error)}</div>` : ""}<div class="dialog-body">${content}</div><footer>${actions}</footer></section></div>`;
+  }
+  _wizardHtml() {
+    const d = this._dialog,
+      c = d.config,
+      sim = this._state.simulation;
+    let body = "";
+    if (d.step === 0)
+      body = `${this._field("name", this.t("name"), c.name, { type: "text" })}${this._field("group", this.t("group"), c.group, { type: "text", required: false })}`;
+    if (d.step === 1) {
+      const catalog = this._state.catalog;
+      body = sim
+        ? `<p class="notice">${esc(this.t("virtualHardware"))}</p>`
+        : [
+            ["thermostat", "thermostats"],
+            ["actuator", "actuators"],
+          ]
+            .map(([key, list]) =>
+              this._select(key, this.t(key), c[key], [
+                { value: "", label: this.t("select") },
+                ...catalog[list].map((x) => ({
+                  value: x.entity_id,
+                  label: `${x.name} · ${x.entity_id}`,
+                })),
+              ]),
+            )
+            .join("");
+      body += this._select("polarity", this.t("polarity"), c.polarity, [
+        { value: "NC", label: "NC · stromlos geschlossen / normally closed" },
+        { value: "NO", label: "NO · stromlos geöffnet / normally open" },
+      ]);
+    }
+    if (d.step === 2) {
+      body = this._select(
+        "temperature_mode",
+        this.t("source"),
+        c.temperature_mode,
+        [
+          { value: "manual", label: this.t("manual") },
+          { value: "references", label: this.t("references") },
+        ],
+      );
+      body += `<div class="form-grid">${this._field("manual_offset", this.t("offset"), c.manual_offset, { min: -10, max: 10, step: 0.1 })}${this._field("fallback_offset", this.t("fallbackOffset"), c.fallback_offset, { min: -10, max: 10, step: 0.1 })}</div><p class="subtle">${esc(this.t("offsetHelp"))}</p>`;
+      body += sim
+        ? this._field(
+            "refCount",
+            this.t("refCount"),
+            c.references.length || 1,
+            { min: 1, max: 20, step: 1 },
+          )
+        : this._select(
+            "references",
+            this.t("refSelect"),
+            c.references,
+            this._state.catalog.sensors.map((x) => ({
+              value: x.entity_id,
+              label: `${x.name} · ${x.entity_id}`,
+            })),
+            { multiple: true },
+          );
+      body += `<p class="notice">${esc(this.t("refHelp"))}</p>`;
+    }
+    if (d.step === 3) {
+      const fields = [
+        ["min_on", "minOn", 0, 1440],
+        ["min_off", "minOff", 0, 1440],
+        ["cold_tolerance", "cold", 0.05, 5],
+        ["hot_tolerance", "hot", 0.05, 5],
+        ["smoothing", "smoothing", 0, 60],
+        ["max_age", "maxAge", 1, 1440],
+        ["min_target", "minTarget", 5, 35],
+        ["max_target", "maxTarget", 5, 35],
+        ["lease_seconds", "lease", 1 / 6, 24],
+        ["renew_seconds", "renew", 0.5, 60],
+      ];
+      body = `<div class="form-grid">${fields.map(([key, caption, min, max]) => this._field(key, this.t(caption), c[key] / (SCALE[key] || 1), { min, max })).join("")}${this._select(
+        "target_step",
+        this.t("step"),
+        String(c.target_step),
+        [0.1, 0.5, 1].map((v) => ({ value: String(v), label: String(v) })),
+      )}</div>`;
+    }
+    if (d.step === 4)
+      body = `<p>${esc(this.t("checkText"))}</p>${this._state.mode === "control" ? `<p class="notice">${esc(this.t("controlSetup"))}</p>` : ""}<dl>${!sim ? `<div><dt>${esc(this.t("thermostat"))}</dt><dd>${esc(this._state.catalog.thermostats.find((x) => x.entity_id === c.thermostat)?.name || c.thermostat)}</dd></div><div><dt>${esc(this.t("actuator"))}</dt><dd>${esc(this._state.catalog.actuators.find((x) => x.entity_id === c.actuator)?.name || c.actuator)}</dd></div>` : ""}<div><dt>${this.t("name")}</dt><dd>${esc(c.name)}</dd></div><div><dt>${this.t("polarity")}</dt><dd>${esc(c.polarity)}</dd></div><div><dt>${this.t("source")}</dt><dd>${esc(this.t(c.temperature_mode === "manual" ? "manual" : "references"))}</dd></div><div><dt>${this.t("minOn")}</dt><dd>${c.min_on / 60}</dd></div><div><dt>${this.t("minOff")}</dt><dd>${c.min_off / 60}</dd></div><div><dt>${this.t("lease")}</dt><dd>${c.lease_seconds / 3600}</dd></div></dl><div class="notice">${esc(this.t("hardwarePending"))}</div>`;
+    const steps = ["zone", "hardware", "temperature", "regulation", "review"];
+    const progress = `<ol class="steps">${steps.map((step, i) => `<li class="${i === d.step ? "current" : i < d.step ? "done" : ""}"><span>${i < d.step ? "✓" : i + 1}</span>${esc(this.t(step))}</li>`).join("")}</ol>`;
+    return this._modal(
+      this.t("wizard"),
+      `${progress}<form id="wizardForm">${body}</form>`,
+      `${this._button(d.step ? "wizard:back" : "cancel", this.t(d.step ? "back" : "cancel"))}${this._button(d.step === 4 ? "wizard:save" : "wizard:next", this.t(d.step === 4 ? (d.existing ? "save" : "create") : "next"), 'class="primary"')}`,
+    );
+  }
+  _collectWizard() {
+    const form = this.shadowRoot.querySelector("#wizardForm");
+    if (!form.reportValidity()) return false;
+    const data = new FormData(form),
+      d = this._dialog,
+      c = d.config;
+    for (const [key, value] of data) {
+      if (key === "references" || key === "refCount") continue;
+      if (key in c)
+        c[key] =
+          typeof DEFAULTS[key] === "number"
+            ? Number(value) * (SCALE[key] || 1)
+            : value;
+    }
+    if (
+      d.step === 1 &&
+      !this._state.simulation &&
+      (!c.thermostat || !c.actuator)
+    ) {
+      this._error = this.t("required");
+      this._render();
+      return false;
+    }
+    if (d.step === 2) {
+      c.references =
+        c.temperature_mode === "manual"
+          ? []
+          : this._state.simulation
+            ? Array.from(
+                { length: Number(data.get("refCount")) },
+                (_, i) => `sensor.hzp_sim_${c.id}_ref${i + 1}`,
+              )
+            : data.getAll("references");
+      if (c.temperature_mode === "references" && !c.references.length) {
+        this._error = this.t("required");
+        this._render();
+        return false;
+      }
+    }
+    return true;
+  }
+  _notificationDialog() {
+    const n = this._dialog.config;
+    const content = `<form id="notificationForm">${this._check("enabled", this.t("enabled"), n.enabled)}${this._check("recovery", this.t("recovery"), n.recovery)}<p class="subtle">${esc(this.t("persistent"))}</p>
+      ${this._select("targets", this.t("destinations"), n.targets, [...new Map(this._state.catalog.notify_targets.map((x) => [x.entity_id, { value: x.entity_id, label: x.name }])).values()], { multiple: true })}
+      ${n.rules
+        .map(
+          (r, i) =>
+            `<fieldset class="rule"><legend>${esc(this.t("rule"))} ${i + 1}</legend><div class="form-grid">${this._field(`name_${i}`, this.t("ruleName"), r.name, { type: "text" })}${this._field(`after_${i}`, this.t("after"), r.after / 60, { min: 0, max: 10080, step: 0.5 })}${this._select(
+              `clock_${i}`,
+              this.t("clock"),
+              r.clock ?? "fault",
+              [
+                { value: "fault", label: this.t("faultClock") },
+                { value: "lease", label: this.t("leaseClock") },
+              ],
+            )}${this._select(
+              `zones_${i}`,
+              this.t("zones"),
+              r.zones ?? [],
+              this._state.zones.map((z) => ({
+                value: z.config.id,
+                label: z.config.name,
+              })),
+              { multiple: true },
+            )}</div><p class="subtle">${esc(this.t("scopeHelp"))}</p>${this._check(`enabled_${i}`, this.t("enabled"), r.enabled)}<div class="trigger-grid">${ISSUE_TYPES.map((issue) => this._check(`issue_${i}_${issue}`, this.l(issue), r.issues.includes(issue))).join("")}</div>${this._button(`rule:remove:${i}`, this.t("remove"), 'class="danger"')}</fieldset>`,
+        )
+        .join("")}
+      ${this._button("rule:add", this.t("addRule"))}</form>`;
+    return this._modal(
+      this.t("notifications"),
+      content,
+      `${this._button("cancel", this.t("cancel"))}${this._button("notifications:save", this.t("save"), 'class="primary"')}`,
+    );
+  }
+  _collectNotifications() {
+    const form = this.shadowRoot.querySelector("#notificationForm");
+    if (!form.reportValidity()) return false;
+    const data = new FormData(form),
+      n = this._dialog.config;
+    n.enabled = data.has("enabled");
+    n.recovery = data.has("recovery");
+    n.targets = data.getAll("targets");
+    n.rules.forEach((r, i) => {
+      r.name = data.get(`name_${i}`);
+      r.after = Number(data.get(`after_${i}`)) * 60;
+      r.enabled = data.has(`enabled_${i}`);
+      r.issues = ISSUE_TYPES.filter((issue) => data.has(`issue_${i}_${issue}`));
+      r.clock = data.get(`clock_${i}`);
+      r.zones = data.getAll(`zones_${i}`);
+    });
+    return true;
+  }
+  _close() {
+    this._dialog = null;
+    this._error = "";
+    this._render();
+  }
+  async _click(event) {
+    const button = event.target.closest("button[data-action]");
+    if (!button || button.disabled || this._busy) return;
+    const action = button.dataset.action;
+    if (action === "menu") {
+      this.dispatchEvent(
+        new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }),
+      );
+      return;
+    }
+    if (action === "cancel") {
+      this._close();
+      return;
+    }
+    if (action === "retry") {
+      this._error = "";
+      await this._refresh();
+      return;
+    }
+    if (action.startsWith("page:")) {
+      this._page = action.split(":")[1];
+      this._render();
+      return;
+    }
+    if (action === "add" || action.startsWith("edit:")) {
+      const z =
+        action === "add"
+          ? null
+          : this._state.zones.find((z) => z.config.id === action.slice(5));
+      if (z?.state.opened && this._state.controls_allowed) {
+        this._error = this.t("editDisabled");
+        this._render();
+        return;
+      }
+      this._dialog = {
+        kind: "wizard",
+        step: 0,
+        existing: !!z,
+        revision: this._state.revision,
+        config: z
+          ? structuredClone(z.config)
+          : { ...DEFAULTS, id: newId(), references: [] },
+      };
+      this._error = "";
+      this._render();
+      return;
+    }
+    if (action.startsWith("live:")) {
+      this._selected = action.slice(5);
+      this._page = "live";
+      this._render();
+      return;
+    }
+    if (action === "wizard:next" || action === "wizard:back") {
+      if (!this._collectWizard()) return;
+      this._dialog.step += action.endsWith("next") ? 1 : -1;
+      this._error = "";
+      this._render();
+      return;
+    }
+    if (action === "wizard:save") {
+      const d = this._dialog;
+      if (!this._collectWizard()) return;
+      if (await this._request("save_zone", d.config, d.revision)) this._close();
+      return;
+    }
+    if (action === "target:save") {
+      const f = this.shadowRoot.querySelector("#dialogForm");
+      if (!f.reportValidity()) return;
+      if (
+        await this._request(
+          "target",
+          {
+            zone_id: this._dialog.zoneId,
+            value: Number(new FormData(f).get("value")),
+          },
+          this._dialog.revision,
+        )
+      )
+        this._close();
+      return;
+    }
+    if (action.startsWith("target:")) {
+      this._dialog = {
+        kind: "target",
+        zoneId: action.slice(7),
+        revision: this._state.revision,
+      };
+      this._render();
+      return;
+    }
+    if (action === "delete:confirm") {
+      if (
+        await this._request(
+          "delete_zone",
+          { zone_id: this._dialog.zoneId },
+          this._dialog.revision,
+        )
+      )
+        this._close();
+      return;
+    }
+    if (action.startsWith("delete:")) {
+      const z = this._state.zones.find((z) => z.config.id === action.slice(7));
+      if (z.state.opened && this._state.controls_allowed) {
+        this._error = this.t("editDisabled");
+        this._render();
+        return;
+      }
+      this._dialog = {
+        kind: "delete",
+        zoneId: z.config.id,
+        revision: this._state.revision,
+      };
+      this._render();
+      return;
+    }
+    if (action.startsWith("enable:")) {
+      const z = this._state.zones.find((z) => z.config.id === action.slice(7));
+      await this._request("enable", {
+        zone_id: z.config.id,
+        value: !z.state.enabled,
+      });
+      return;
+    }
+    if (action === "summer") {
+      await this._request("summer", { value: !this._state.summer });
+      return;
+    }
+    if (action === "sim") {
+      this._dialog = { kind: "sim", revision: this._state.revision };
+      this._render();
+      return;
+    }
+    if (action === "sim:save") {
+      const f = this.shadowRoot.querySelector("#dialogForm");
+      if (!f.reportValidity()) return;
+      const data = new FormData(f),
+        z = this.zone;
+      const values = {
+        wall: Number(data.get("wall")),
+        target: Number(data.get("target")),
+        humidity: Number(data.get("humidity")),
+        wall_online: data.has("wall_online"),
+        actuator_online: data.has("actuator_online"),
+        references: {},
+      };
+      z.config.references.forEach(
+        (ref, i) =>
+          (values.references[ref] = data.has(`fail_${i}`)
+            ? null
+            : Number(data.get(`ref_${i}`))),
+      );
+      if (
+        await this._request(
+          "simulation_input",
+          { zone_id: z.config.id, values },
+          this._dialog.revision,
+        )
+      )
+        this._close();
+      return;
+    }
+    if (action === "pause") {
+      await this._request("pause", { value: !this._state.paused });
+      return;
+    }
+    if (action.startsWith("advance:")) {
+      await this._request("advance", { seconds: Number(action.slice(8)) });
+      return;
+    }
+    if (action === "notifications:edit") {
+      this._dialog = {
+        kind: "notifications",
+        config: structuredClone(this._state.notifications),
+        revision: this._state.revision,
+      };
+      this._render();
+      return;
+    }
+    if (action === "rule:add" || action.startsWith("rule:remove:")) {
+      if (!this._collectNotifications()) return;
+      if (action === "rule:add")
+        this._dialog.config.rules.push({
+          id: newId(),
+          name: this.t("rule"),
+          after: 900,
+          issues: ["no_temperature"],
+          enabled: true,
+        });
+      else this._dialog.config.rules.splice(Number(action.slice(12)), 1);
+      this._render();
+      return;
+    }
+    if (action === "notifications:save") {
+      if (!this._collectNotifications()) return;
+      if (
+        await this._request(
+          "notifications",
+          this._dialog.config,
+          this._dialog.revision,
+        )
+      )
+        this._close();
+      return;
+    }
+    if (action === "test_notification") {
+      await this._request("test_notification");
+      return;
+    }
+    if (action === "export") {
+      const data = this._state.configuration ?? {
+        schema: 1,
+        zones: this._state.zones.map((z) => z.config),
+        summer: this._state.summer,
+        notifications: this._state.notifications,
+        preferences: Object.fromEntries(
+          this._state.zones.map((z) => [
+            z.config.id,
+            { target: z.state.target, enabled: z.state.enabled },
+          ]),
+        ),
+      };
+      const url = URL.createObjectURL(
+        new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+      );
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "heatzone-pilot-config.json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  }
+}
+
+if (!customElements.get("heatzone-pilot-panel"))
+  customElements.define("heatzone-pilot-panel", HeatZonePilotPanel);

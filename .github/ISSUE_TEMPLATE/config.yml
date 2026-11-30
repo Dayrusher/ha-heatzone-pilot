@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Anleitung und bekannte Grenzen
+    url: https://github.com/handyday9-dotcom/ha-heatzone-pilot#readme
+    about: Einrichtung, Betriebsarten und Prüfstand nachlesen.

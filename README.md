@@ -1,2 +1,125 @@
-# ha-heatzone-pilot
-Zonenweise Fußbodenheizungsregelung für Home Assistant mit ST1820 und Shelly 1PM Gen3. Simulation, Monitoring und aktive Regelung.
+# HeatZone Pilot
+
+Home-Assistant-Custom-Integration für zonenweise Fußbodenheizungsregelung mit ST1820, Shelly 1PM Gen3 und optionalen externen Referenzsensoren.
+
+**Öffentliche Testversion 0.3.0b1 · Zielstand Home Assistant Core 2026.11.3.**
+
+Diese Ausgabe enthält den aktiven Steuerungspfad einschließlich Gerätebefehlen, Rückleseprüfung, lokalem Shelly-Timer und ST1820-Offsetabgleich. Entwickelt und geprüft wurde lokal mit simulierten Geräten, isolierten HA-Core-Klassen und echtem HA Core in einer separaten Testkonfiguration. Es wurde nichts auf dem persönlichen Home Assistant installiert, eingerichtet oder an echten Geräten getestet. Die erste persönliche Einrichtung führt der Benutzer selbst durch.
+
+## Betriebsarten
+
+| Betriebsart | Verhalten |
+| --- | --- |
+| Simulation (Vorauswahl) | Virtuelle Werte und Ausgänge; keine Gerätezugriffe und keine echten Push-Nachrichten |
+| Überwachung | Vorhandene Geräte ausschließlich lesen |
+| Aktive Regelung | Zugeordnete Ventile mit zeitbegrenzten Befehlen steuern, Sollwerte und ST1820-Anzeige abgleichen |
+
+Jede Einrichtung beginnt mit null Zonen. Die Betriebsart ist Teil des Integrationseintrags; eine gesicherte Zonenkonfiguration kann sie nicht selbst aktivieren. Es gibt keine persönlichen Raum-, Geräte- oder Sollwertvorgaben.
+
+## Enthalten
+
+- Fünfschritt-Assistent, dynamische Zonen und Gruppen, DE/EN und Home-Assistant-Farbschema.
+- NC und NO pro Zone. Ventilzustand wird wie vereinbart aus Relais und Polarität abgeleitet; keine physische Positionsüberwachung.
+- Manuelle Temperaturkorrektur oder Mittelwert gültiger Referenzsensoren. Bei Referenzausfall gültiger ST1820 mit optionalem Rückfalloffset; Information statt Temperatur-Alarm.
+- Hysterese, einstellbare Glättung sowie 60/30 Minuten als unverbindliche Start-/Versuchswerte. Sommerbetrieb und AUS schließen ohne die normalen Mindestzeiten.
+- Lokale, standardmäßig 24 Stunden begrenzte Heizfreigabe, standardmäßig alle fünf Minuten nach erfolgreicher gültiger Regelung erneuert. Kein eigenständiger Frostschutz- oder Ersatzregler.
+- Sollwert-Synchronisation mit Rückmeldung, Übernahme neuer Wandwerte und verworfenen Offline-Anforderungen.
+- Geräteoffset mit gespeicherter Basis, begrenzter Schreibhäufigkeit und Rückleseprüfung. Korrekturen addieren sich nach Neustart oder erneuter Einrichtung nicht erneut auf.
+- Live-Monitor mit Geräte-/Timerbestätigung und Offsetstatus, Kurven, native Climate-/Sensor-/Sommer-Entitäten, grafische Meldungsregeln, Diagnose- und Konfigurationsexport.
+
+## Software-Abhängigkeiten
+
+Benötigt werden diese Integration und die offizielle Shelly-Integration. Keine selbst anzulegenden Helfer, Automationen, MQTT-Broker, Node-RED oder Generic Thermostat.
+
+Geräteverbindungen und Zugangsdaten gehören weiterhin der offiziellen Shelly-Integration. HA bietet für die benötigte atomare Kombination von Relaiszustand und Timer keine allgemeine öffentliche Shelly-Aktion. Deshalb kapselt `native_transport.py` den Zugriff auf die vorhandene `ShellyEntryData.rpc.device.call_rpc`-Verbindung. Dieser kleine Adapter ist für HA Core 2026.11.3 entwickelt und isoliert geprüft; er ist keine versionsunabhängige öffentliche HA-Erweiterungsschnittstelle. Andere Core-Versionen benötigen eine entsprechende Kompatibilitätsprüfung. Eigene Gerätesitzungen, IP-Adressen oder Zugangsdaten werden nicht angelegt.
+
+## Was aktive Regelung am zugeordneten Gerät konfiguriert
+
+Am Aktor werden Eingang `detached`, automatische EIN-/AUS-Zeiten deaktiviert und ein zur Ventilpolarität passender geschlossener Startzustand gewählt (NC AUS, NO EIN). Andere Schutzschwellen, Netzwerkeinstellungen und die Vaillant-Regelung werden nicht verändert. Die Konfiguration wird zurückgelesen. Ein erforderlicher Geräteneustart wird gemeldet; die Integration startet das Gerät nicht selbst neu.
+
+Öffnen und Verlängern verwenden denselben Relaiszustand mit `toggle_after`. Die Rückmeldung muss den gewünschten Ausgang und eine passende verbleibende Freigabe zeigen. Ohne bestätigten Timer wird keine neue Freigabe angezeigt; soweit die Verbindung noch funktioniert, wird ein Schließbefehl versucht. Normales Schließen löscht den Flip-back-Timer und prüft das Ergebnis, damit er später nicht versehentlich wieder öffnet. Nach fehlgeschlagenen Öffnungsbefehlen werden weitere Versuche begrenzt; Schließanforderungen bleiben möglich.
+
+Der ST1820-Basisoffset wird vor der ersten Korrektur in einem eigenen kleinen KVS-Eintrag `heatzone_pilot.offset_base.v1` verankert und im HA-Store gesichert. Der Geräteeintrag bleibt bei Entfernen des HA-Eintrags erhalten, damit die bereits angewandte Korrektur beim erneuten Einrichten nicht zur neuen Basis wird. Andere KVS-Einträge werden nicht gelesen oder verändert. Der Abgleich erfolgt höchstens alle 15 Minuten mit 0,1-Grad-Schwelle; die Software begrenzt Geräteoffsets auf ±5 °C. Eine darüber hinausgehende gültige Regeltemperatur bleibt trotzdem gültig, auch wenn die Anzeige nicht vollständig abgeglichen werden kann.
+
+Fehlen nur die Metadaten für den Displayabgleich, bleibt eine laut offizieller Shelly-Integration gültige ST1820-Temperatur nutzbar. Sie wird dann unverändert verwendet und der zusätzliche Abgleich als ausgesetzt angezeigt. Das allein ist kein Temperaturausfall.
+
+## Browser-Test ohne Installation
+
+Die separat ausgelieferte Datei **HeatZone-Pilot-Browsertest.html** herunterladen und per Doppelklick im Browser öffnen. Sie benötigt weder Python noch Home Assistant, Server, Internetzugriff oder zusätzliche Software. Mit „Zone hinzufügen“ beginnt der leere Assistent. Alle Werte und Ausgänge sind virtuell; beim Neuladen beginnt der Test wieder leer. Die Konfiguration kann lokal heruntergeladen werden.
+
+Die Datei bündelt das tatsächliche Integrations-Frontend mit einer JavaScript-Portierung der Simulationslogik. Sie ist ein Bedien- und Simulationstest, keine Installation der eigentlichen HA-Integration. Automatisierte Vergleichstests prüfen die Browserergebnisse gegen den Python-Simulator. Die Datei verbindet sich nicht mit HA oder Geräten; ihr CSP sperrt Netzwerkverbindungen.
+
+Für Entwickler: `python tools/build_browser_demo.py --output Browser-Test.html` erzeugt die eigenständige Datei. `python tools/browser_fixtures.py --output build/browser-fixtures.json` erzeugt die Vergleichsfälle; `HZP_BROWSER_FIXTURES` und `HZP_BROWSER_HTML` geben deren Pfade für `node --test tests/browser.test.js` vor. Für Benutzer ist keiner dieser Befehle erforderlich.
+
+## Lokaler Server für Entwickler
+
+Quellcode entpacken und mit Python ab 3.12 ausführen:
+
+```sh
+python tools/simulator.py
+```
+
+Im Browser http://127.0.0.1:7084 öffnen und selbst die erste virtuelle Zone anlegen. Der Server ist ausschließlich an Loopback gebunden; Strg+C beendet ihn. Beim Start ist er leer, Daten werden nur im Arbeitsspeicher gehalten. Die Simulation enthält kein physikalisches Heizungsmodell.
+
+## Installation und Updates über HACS
+
+1. HACS in Home Assistant öffnen und **Benutzerdefinierte Repositories** auswählen.
+2. `https://github.com/handyday9-dotcom/ha-heatzone-pilot` hinzufügen; Kategorie **Integration**.
+3. Für die erste öffentliche Beta die Anzeige von Vorabversionen aktivieren und **HeatZone Pilot** herunterladen.
+4. Home Assistant neu starten.
+5. Unter **Einstellungen → Geräte & Dienste → Integration hinzufügen → HeatZone Pilot** beginnen. Zum ersten Ausprobieren **Simulation** wählen.
+
+Für Installation und Updates ist kein Python auf dem PC erforderlich. HACS verwaltet die Dateien; die offizielle Shelly-Integration stellt die vorhandenen Geräte bereit. Eigene Helfer oder Automationen sind nicht erforderlich.
+
+Neue veröffentlichte Versionen werden über HACS angeboten. Vor dem Update die Versionshinweise lesen und eine HA-Sicherung erstellen. Update installieren und Home Assistant neu starten. Zum Aktualisieren den vorhandenen HeatZone-Pilot-Eintrag **nicht entfernen**: Zonen und Einstellungen liegen getrennt von den Programmdateien im HA-Store. Das Entfernen des Integrationseintrags löscht dagegen dessen gespeicherte Konfiguration.
+
+Die Beta wurde mit HA Core **2026.11.3** geprüft. Eine höhere Core-Version ist durch die Mindestversion in HACS nicht automatisch als kompatibel bestätigt. Details zur Shelly-Schnittstelle und den offenen Hardwaretests stehen unten und im Prüfbericht.
+
+## Manuelle Installation in Home Assistant
+
+1. Den Ordner `custom_components/heatzone_pilot` aus dem Integrations-ZIP in den eigenen HA-Konfigurationsordner kopieren.
+2. Home Assistant neu starten.
+3. Unter Einstellungen → Geräte & Dienste → Integration hinzufügen nach **HeatZone Pilot** suchen.
+4. Für den ersten Endkundentest **Simulation** wählen. Eine aktive Einrichtung später ausdrücklich als **Aktive Regelung** anlegen.
+5. Den leeren Einrichtungsassistenten selbst durchlaufen. Siehe `docs/ENDKUNDENTEST.md`.
+
+Der Code für aktive Steuerung ist implementiert. Reale Firmware-, Timer-, Neustart- und Displaytests stehen separat aus; diese Softwareprüfung ist keine produktive Hardwareabnahme.
+
+## Reproduzierbare Prüfungen
+
+```sh
+python tools/prepare_metadata.py
+python -m unittest discover -s tests -v
+node --test tests/frontend.test.js
+python tools/run_scenarios.py --output testlauf.json
+python -m compileall -q custom_components tools tests tests_ha tests_system
+ruff check .
+ruff format --check .
+```
+
+Die zusätzlichen isolierten HA-Vertragstests laufen mit Python 3.14.2 und HA Core 2026.11.3: `python -m unittest discover -s tests_ha -v`. Sie verwenden einen eigenen temporären Konfigurationsordner und keine Geräte. `coverage run -m unittest discover -s tests` und `coverage report` beziehen sich ausschließlich auf HA-unabhängige Fach-, Protokoll- und Orchestrierungsmodule.
+
+Zwei weitere Systemabläufe starten echten Core mit HTTP, WebSocket, Frontend und nativen Entitäten. Dafür zusätzlich `home-assistant-frontend==20261028.8` installieren und folgende Befehle in getrennten Prozessen ausführen:
+
+```sh
+python tools/package_release.py --output build
+python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.3.0b1-Integration.zip --config hzp-system-test --report build/core-initial.json
+python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.3.0b1-Integration.zip --config hzp-system-test --phase restart --report build/core-restart.json
+```
+
+Der erste Ablauf benötigt einen unbenutzten Testordner namens `hzp-system-*`; der zweite verwendet denselben Ordner. Der HTTP-Server bindet ausschließlich an `127.0.0.1:7183` und wird nach dem Ablauf beendet. Shelly und externe Hardwareerkennung werden ausdrücklich nicht gestartet. Die Systemprüfung ersetzt keine echte Shelly- oder Hardwareabnahme. Unter Windows wird Core für den Test programmgesteuert gestartet; eine unterstützte produktive Windows-Installation wird damit nicht behauptet.
+
+Pakete: `python tools/package_release.py --output <Zielordner>`. Keine persönlichen Konfigurationen, Runtimes, heruntergeladenen Abhängigkeiten oder Caches werden eingepackt.
+
+## Dokumentation
+
+- `docs/ARCHITECTURE.md`: Modulgrenzen und Datenfluss.
+- `docs/DEVICE-PROTOCOL.md`: Gerätevertrag und offizielle Quellen.
+- `docs/PARAMETERS.md`: Parameter und Einheiten.
+- `docs/ENDKUNDENTEST.md`: eigener Einrichtungsdurchlauf ohne Hardware.
+- `docs/HARDWARE-TESTPLAN.md`: spätere reale Abnahme.
+- `docs/TESTREPORT.md`: tatsächlich durchgeführte Prüfungen und deren Grenzen.
+- `CHANGELOG.md`: Versionsänderungen.
+- `docs/PUBLISHING.md`: Veröffentlichung, HACS und künftige Updates.
+
+Fehler und Verbesserungsvorschläge können unter https://github.com/handyday9-dotcom/ha-heatzone-pilot/issues gemeldet werden. Bitte Version, Betriebsart und Schritte zum Nachstellen angeben und keine Zugangsdaten oder vollständigen unbereinigten HA-Protokolle veröffentlichen.

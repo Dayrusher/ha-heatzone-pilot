@@ -1,0 +1,37 @@
+{
+  "title": "HeatZone Pilot",
+  "config": {
+    "step": {
+      "user": {
+        "title": "HeatZone Pilot",
+        "description": "Start with an empty installation. Simulation uses virtual devices only. Monitoring reads existing ST1820 and Shelly 1PM Gen3 entities from the official Shelly integration. Active control switches the assigned valves and synchronizes wall setpoints and offsets. Simulation never accesses devices.",
+        "data": {
+          "mode": "Operating mode"
+        },
+        "data_description": {
+          "mode": "No zones are created automatically. The selected mode applies to this installation."
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "HeatZone Pilot is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HeatZone Pilot",
+        "description": "Configure zones, sensor offsets, notifications and regulation parameters in the HeatZone Pilot sidebar panel. To change the installation mode, export your configuration, remove this integration entry and add it again. Configuration is not imported automatically."
+      }
+    }
+  },
+  "selector": {
+    "mode": {
+      "options": {
+        "simulation": "Simulation — no hardware required",
+        "monitor": "Monitoring — real devices, read only",
+        "control": "Active control — valves and wall thermostats"
+      }
+    }
+  }
+}

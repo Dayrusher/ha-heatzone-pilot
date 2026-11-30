@@ -1,0 +1,29 @@
+# Gerätevertrag — 0.2.1
+
+Die Software verwendet die Verbindung der offiziellen Shelly-Integration. `native_transport.py` ist die einzige HA-abhängige Brücke; `hardware.py` enthält den Gerätevertrag und `active.py` die bestätigungsbasierte Ausführung. Kein eigener allgemeiner RPC-Dienst und kein zusätzlicher Netzwerkclient werden eingerichtet.
+
+## Aktor
+
+Der zugeordnete Shelly 1PM Gen3 hat einen Ausgang `switch:0`. Vor aktiver Regelung werden die benötigten Start-/Eingangs-/Auto-Timer-Einstellungen gesetzt und geprüft. Öffnen verwendet `Switch.Set` mit polaritätsabhängigem `on` und `toggle_after`; Erneuerung setzt denselben Zustand erneut. `Shelly.GetStatus` liefert Ausgang, Timerbeginn und Dauer sowie Gerätezeit für die Berechnung der Restlaufzeit. Ein nicht bestätigter Timer ist ein fehlgeschlagener Befehl. Geschlossen wird ohne `toggle_after`; ein noch aktiver Timer muss anschließend fehlen. Diese Umsetzung beruht auf dem dokumentierten [Switch-Vertrag](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Switch/).
+
+NC bedeutet offen bei EIN, NO offen bei AUS. Der lokale Flip-back-Timer führt jeweils in die Gegenrichtung zurück. Das Modell allein ersetzt keinen realen Firmwaretest. Eine verwertbare Gerätezeit ist für die Rückleseprüfung erforderlich. Nach Stromverlust kann NO ohne Spannung nicht geschlossen gehalten werden.
+
+## ST1820
+
+Der ST1820 stellt serviceeigene Number-Komponenten bereit. Sie werden über `owner: service:0` und die Rollen `current_temperature` bzw. `target_temperature` adressiert. `Number.Set` schreibt den Sollwert; eine passende gelesene Rückmeldung bestätigt ihn. `Service.GetConfig`/`Service.SetConfig` lesen und schreiben den Geräteoffset. Das sind die dokumentierten Verträge für [ST1820](https://shelly-api-docs.shelly.cloud/gen2/Devices/ShellyX/XT1/LinkedGoSmartHeatingThermostat/) und [XT1-Service](https://shelly-api-docs.shelly.cloud/gen2/Devices/ShellyX/XT1/).
+
+Serviceeigene Temperaturwerte sind laut Vertrag Celsius. `temp_offset` folgt der Anzeigeeinheit; bei Fahrenheit wird eine Temperaturdifferenz mit Faktor 1,8 umgerechnet, ohne einen 32-Grad-Nullpunkt zu addieren.
+
+Der ursprüngliche Geräteoffset wird einmal als Basis gesichert. Die interne Wandtemperatur für einen zusätzlichen HZP-Offset ist gemeldeter Wert minus aktueller Geräteoffset plus Basis. Der manuelle bzw. Rückfalloffset bezieht sich auf diese Basis. Bei gültigen Referenzen ist die angestrebte Gerätekorrektur Referenzmittel minus unkalibrierter Sensorwert. Die Basis verhindert erneute Addition der eigenen Korrektur. Ist eine Offsetänderung bestätigt, aber die nächste Temperaturmeldung noch nicht eingetroffen, wird der alte Sensorbericht weiterhin mit seinem alten Offset interpretiert. Die Anzeige darf später aktualisiert werden; eine gültige Messung wird dadurch nicht künstlich verworfen.
+
+Die ursprüngliche Basis liegt zusätzlich unter einem eigenen [KVS-Schlüssel](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/KVS/) im ST1820. Eine fehlgeschlagene Metadatenabfrage darf keinen bestehenden Schlüssel überschreiben. Ein beschädigter Schlüssel deaktiviert den Displayabgleich, aber keine weiterhin gültige native ST1820-Temperatur.
+
+## Fehler und Wiederanlauf
+
+- Ausgang und neue Lease werden erst nach bestätigter Geräteantwort veröffentlicht. Fehlgeschlagene Anforderungen rollen die vorher bestätigte Freigabe nicht vorwärts.
+- Ohne gültige Regeltemperatur keine Erneuerung. Ein gültiger ST1820-Rückfall wird normal verwendet und bleibt eine Information.
+- Verlängerungen enthalten keinen zusätzlichen AUS/EIN-Zyklus. Wiederholte Fehler lösen begrenzte Wiederholungen aus; die Störungsdauer bleibt erhalten.
+- Ausstehende Offline-Sollwerte werden verworfen. Nach Neustart wird der Wand-Sollwert neu eingelesen; alte Schreibanforderungen werden nicht nachgeholt.
+- Der Gerätestatus wird nach HA-Neustart neu gelesen. Eine noch aktive bestätigte lokale Freigabe kann weiterlaufen; unbestätigte gespeicherte Ausgangszustände werden nicht wiederhergestellt.
+- Fehler einer Zone verhindern nicht die Prüfung und Regelung unabhängiger Zonen. Geräte-I/O ist zeitlich begrenzt; reine Simulation nutzt diesen Transport nie.
+- Die HA-interne Verbindungsschnittstelle ist auf Core 2026.11.3 bezogen. Der entsprechende Zugriff ist in [HA ShellyEntryData](https://github.com/home-assistant/core/blob/2026.11.3/homeassistant/components/shelly/coordinator.py) und der [nativen RPC-Entität](https://github.com/home-assistant/core/blob/2026.11.3/homeassistant/components/shelly/entity.py) nachvollziehbar. Andere Core-Versionen müssen separat geprüft werden.

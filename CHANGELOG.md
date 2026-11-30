@@ -1,0 +1,45 @@
+# Changelog
+
+## 0.3.0b1 — 30.11.2026
+
+Erste öffentliche Testausgabe vorbereitet: HACS-Metadaten, echte GitHub-Verweise, lokales Brand-Icon, Fehlervorlagen und Installations-/Update-Anleitung. GitHub-Workflows prüfen Software, HACS und Hassfest und erstellen erst nach erfolgreichen Prüfungen eine Veröffentlichung oder einen Release-Entwurf. Versionsnummer, Tag und Repository werden vor dem Release auf Übereinstimmung geprüft.
+
+Der eigenständige Browser-Test bündelt das originale Frontend mit einer JavaScript-Portierung der Simulationslogik. Sieben Vergleichsabläufe mit 331 Befehlsprüfpunkten gleichen die Ergebnisse mit dem Python-Simulator ab. Der Betreiber hat den Browser-Bedientest abgeschlossen; die orange Heizt-Markierung ist von 3 auf 6 Pixel verbreitert. Interne Arbeitsnotizen sind von Quellpaketen und Veröffentlichung ausgenommen.
+
+Die reale Shelly-/Firmware-/Timer-/Display-Abnahme steht weiterhin aus. Zielstand ist HA Core 2026.11.3. Der Browsertest gilt nicht als Hardwareabnahme oder persönliche HA-Einrichtungsprüfung.
+
+## 0.2.1 — 30.11.2026
+
+Zonen verwenden die aktuelle, auf den Integrationseintrag begrenzte Gerätesuche von HA Core 2026.11.3. Der veraltete Aufruf konnte das Anlegen der ersten Zone im tatsächlich laufenden Core verhindern.
+
+Beim HA-Stopp werden Zeitgeber und Zustandsabonnements abgemeldet, Einstellungen gespeichert und Benachrichtigungsaufgaben beendet. Bereits laufende Vorgänge werden vor dem Einsammeln der Aufgaben abgeschlossen, damit keine verspätet erzeugte Aufgabe das Entladen überlebt. Neue Befehle nach dem Stopp werden abgelehnt.
+
+135 automatisierte Einzeltests bestanden. Zwei zusätzliche Systemabläufe starten echten HA Core in einer separaten lokalen Testkonfiguration und prüfen das installierte ZIP über HTTP, WebSocket und native Entitäten einschließlich Neustart, Umbenennen, Neuladen, Löschen und Shutdown. Shelly-Verbindung und Hardwareerkennung werden in diesen Systemtests nicht gestartet. Die erneute visuelle Browserprüfung ist durch die Windows-Browsersteuerung blockiert; Hardwareabnahme und Endkundentest bleiben offen.
+
+## 0.2.0 — 30.11.2026
+
+Aktive Regelung implementiert: zeitbegrenztes NC-/NO-Schalten, Rücklesen und Prüfen von Ausgang/Timer, bestätigte Sollwert-Synchronisation und ST1820-Geräteoffset mit begrenzten Schreibzugriffen. Der Verbindungsadapter nutzt die bestehende offizielle Shelly-Integration; keine eigene Gerätesitzung und keine zusätzlichen Benutzer-Automationen.
+
+Kalibrierungsbasis wird vor dem Schreiben gesichert und im eigenen Geräteschlüssel verankert. Sensorbericht und Offsetkonfiguration werden bei verzögerter Meldung zeitlich zugeordnet. Eine fehlende Display-Metadatenabfrage entwertet keine gültige native ST1820-Temperatur. Fehlgeschlagene Schaltanforderungen bestätigen keinen Ausgang und keine Lease; Wiederholungen sind begrenzt und Störungszeiten bleiben erhalten.
+
+Simulation bleibt die leere Vorauswahl, Monitoring passiv, Aktive Regelung eine eigene Betriebsart. Oberfläche, native Entitäten, Export und Dokumentation sind angepasst. 134 Tests bestanden, einschließlich 24 Protokoll-/Aktivtests mit unabhängiger RPC-Geräteemulation. Reale Hardwareabnahme steht aus; kein persönlicher Home Assistant wurde eingerichtet oder verändert.
+
+## 0.1.2 — 30.11.2026
+
+Sollwertgrenzen bleiben nach dem Anlegen, Ändern und Wiederherstellen einer virtuellen Zone erhalten. Simulierte Wand-Sollwerte beachten den Zonenbereich und die Schrittweite. Änderungen an der Konfiguration verwerfen eine noch ausstehende alte Sollwertanforderung.
+
+Nach Steuerungspause, Sommerbetrieb oder ausgeschalteter Zone beginnt die Temperaturglättung mit einem frischen Messwert. Das Lease-Modell berücksichtigt bei einem späten Wiederanlauf den tatsächlichen Ablaufzeitpunkt; bereits abgelaufene Mindestschließzeiten beginnen nicht erneut. Der Ablaufstatus bleibt bei anhaltendem Aktorausfall sichtbar.
+
+Gespeicherte Konfiguration wird vor Übernahme vollständig geprüft; Fehler verändern den bestehenden Zustand nicht teilweise. Neue Grenzfalltests und ein reproduzierbares siebentägiges Szenario mit sieben virtuellen Zonen ergänzen die Prüfung. Insgesamt 103 Tests bestanden. Reale Ausgänge bleiben gesperrt.
+
+## 0.1.1 — 30.11.2026
+
+Fehler beim gleichzeitigen Einlesen von ST1820-Temperatur und Aktorleistung behoben: Die Leistungseinheit überschreibt nicht mehr die Temperatureinheit. Dadurch bleiben gültige Wandtemperatur und Sollwert auch bei vorhandener oder ausgefallener Leistungsmessung verfügbar.
+
+Zusätzliche Regressionstests für Celsius/Fahrenheit zusammen mit Watt/kW, ausgefallene Leistungssensoren, veraltete GUI-Befehle und Befehle nach dem Entladen. Versionskonsistenz zwischen Manifest, Laufzeit und Paketmetadaten geprüft. Reale Geräteschreibzugriffe bleiben gesperrt.
+
+## 0.1.0 — 30.11.2026
+
+Erste Software-Testversion mit leerem Einrichtungsassistenten, ausführbarer Simulation, passiver Shelly-Zuordnung, Temperaturkorrektur und ST1820-Rückfall, Regelung mit NC/NO und 60/30-Minuten-Mindestzeiten, 24h-Lease-Modell, Sollwert-Synchronisationsmodell, nativen Entitäten, grafischer Benachrichtigungsverwaltung und lokalem Simulator.
+
+Reale Schaltausgänge, reales Sollwertschreiben und Offset-/Display-Synchronisation bleiben bis zu gesonderten Hardwaretests gesperrt. Kein Eingriff in die Installation des Benutzers.

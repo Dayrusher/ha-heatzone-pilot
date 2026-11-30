@@ -1,0 +1,15 @@
+name: Verbesserung vorschlagen
+description: Vorschlag zu Bedienung oder Funktion
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Was möchtest du erreichen?
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Dein Vorschlag
+    validations:
+      required: true
