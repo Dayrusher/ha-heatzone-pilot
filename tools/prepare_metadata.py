@@ -6,7 +6,7 @@ from domain_loader import COMPONENT
 
 LANGUAGES = {
     "en": {
-        "description": "Start with an empty installation. Simulation uses virtual devices only. Monitoring reads existing ST1820 and Shelly 1PM Gen3 entities from the official Shelly integration. Active control switches the assigned valves and synchronizes wall setpoints and offsets. Simulation never accesses devices.",
+        "description": "Start with an empty installation. Simulation uses virtual devices only. Monitoring reads existing ST1820 entities from the official Shelly integration and suitable Home Assistant switch actuators. Active control switches the assigned valves and synchronizes wall setpoints and offsets. Simulation never accesses devices.",
         "mode": "Operating mode",
         "mode_help": "No zones are created automatically. The selected mode applies to this installation.",
         "simulation": "Simulation — no hardware required",
@@ -16,7 +16,7 @@ LANGUAGES = {
         "already": "HeatZone Pilot is already configured.",
     },
     "de": {
-        "description": "Beginne mit einer leeren Installation. Die Simulation verwendet ausschließlich virtuelle Geräte. Die Überwachung liest vorhandene ST1820- und Shelly-1PM-Gen3-Entitäten aus der offiziellen Shelly-Integration. Aktive Regelung steuert die zugeordneten Ventile und synchronisiert Wand-Sollwerte und Offsets. Die Simulation greift auf keine Geräte zu.",
+        "description": "Beginne mit einer leeren Installation. Die Simulation verwendet ausschließlich virtuelle Geräte. Die Überwachung liest vorhandene ST1820-Entitäten aus der offiziellen Shelly-Integration und geeignete HA-Schaltaktoren. Aktive Regelung steuert die zugeordneten Ventile und synchronisiert Wand-Sollwerte und Offsets. Die Simulation greift auf keine Geräte zu.",
         "mode": "Betriebsart",
         "mode_help": "Es werden keine Zonen automatisch angelegt. Die gewählte Betriebsart gilt für diese Installation.",
         "simulation": "Simulation — keine Hardware erforderlich",

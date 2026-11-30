@@ -1,8 +1,4 @@
-"""Read-only boundary to entities provided by the official Shelly integration.
-
-v0.2.1 intentionally does not use private Shelly runtime structures, duplicate
-credentials, call device RPC writes, or infer an untested display calibration.
-"""
+"""Read native ST1820, reference and model-independent HA actuator entities."""
 
 from __future__ import annotations
 
@@ -12,6 +8,7 @@ from datetime import datetime, timezone
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
+from .actuator import actuator_capabilities, shelly_channel
 from .core import ValidationError
 
 
@@ -57,11 +54,11 @@ class ShellyEntityAdapter:
             if entity.platform == "shelly" and entity.domain == "climate" and "ST1820" in model.upper():
                 result["thermostats"].append(item)
             elif (
-                entity.platform == "shelly"
-                and entity.domain == "switch"
-                and ("S3SW-001P16EU" in model or "1PM GEN3" in model.upper())
+                entity.domain == "switch"
+                and entity.platform != "heatzone_pilot"
+                and not getattr(entity, "entity_category", None)
             ):
-                result["actuators"].append(item)
+                result["actuators"].append({**item, **actuator_capabilities(self.hass, entity.entity_id)})
             elif (
                 entity.domain == "sensor"
                 and state
@@ -92,6 +89,20 @@ class ShellyEntityAdapter:
             if name != "send_message":
                 result["notify_targets"].append(
                     {"entity_id": f"notify.{name}", "name": f"notify.{name}", "kind": "service"}
+                )
+        for state in self.hass.states.async_all("switch"):
+            if registry.async_get(state.entity_id) is None and not state.entity_id.startswith(
+                "switch.heatzone_pilot_"
+            ):
+                result["actuators"].append(
+                    {
+                        "entity_id": state.entity_id,
+                        "name": state.name,
+                        "model": None,
+                        "available": state.state in ("on", "off"),
+                        "backend": "ha_switch",
+                        "local_timeout": False,
+                    }
                 )
         return result
 
@@ -128,6 +139,8 @@ class ShellyEntityAdapter:
         registry = er.async_get(self.hass)
         actor = registry.async_get(config.actuator)
         if actor and actor.device_id:
+            candidates = []
+            channel = shelly_channel(actor) if getattr(actor, "platform", None) == "shelly" else None
             for entity in registry.entities.values():
                 if entity.domain != "sensor" or entity.device_id != actor.device_id:
                     continue
@@ -137,8 +150,11 @@ class ShellyEntityAdapter:
                 measured = numeric(state.state)
                 power_unit = state.attributes.get("unit_of_measurement")
                 if measured is not None and power_unit in ("W", "kW"):
-                    power = measured * (1000 if power_unit == "kW" else 1)
-                    break
+                    if channel is not None and f"-switch:{channel}-" not in getattr(entity, "unique_id", ""):
+                        continue
+                    candidates.append(measured * (1000 if power_unit == "kW" else 1))
+            if len(candidates) == 1:
+                power = candidates[0]
         return {
             "wall": celsius(wall.attributes.get("current_temperature"), unit) if online else None,
             "target": celsius(wall.attributes.get("temperature"), unit) if online else None,

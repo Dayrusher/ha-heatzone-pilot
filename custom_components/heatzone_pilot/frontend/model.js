@@ -98,8 +98,8 @@ const ERRORS = {
     "Select an ST1820 from the official Shelly integration.",
   ],
   unsupported_actuator: [
-    "Wähle einen Shelly 1PM Gen3 aus der offiziellen Shelly-Integration aus.",
-    "Select a Shelly 1PM Gen3 from the official Shelly integration.",
+    "Wähle einen geeigneten Schaltaktor aus Home Assistant aus.",
+    "Select a suitable switch actuator from Home Assistant.",
   ],
   unsupported_reference: [
     "Mindestens ein ausgewählter Referenzsensor ist nicht mehr verfügbar.",
@@ -288,7 +288,17 @@ export const TEXT = {
     zone: "Zone",
     polarity: "Stellantrieb",
     thermostat: "ST1820",
-    actuator: "Shelly 1PM Gen3",
+    actuator: "Schaltaktor",
+    localTimeout: "Abschaltung bei HA-Ausfall",
+    timeoutNone: "Keine unterstützte Geräte-Abschaltung",
+    timeoutPending: "Geräte-Timer unterstützt; aktuell nicht aktiv",
+    timeoutConfirmed: "Timer im Gerät bestätigt",
+    timeoutSimulated: "Simulierter Geräte-Timer",
+    timeoutUnknown: "Noch nicht bekannt",
+    actorGenericHelp:
+      "Dieser Aktor wird über Home Assistant geschaltet. Eine automatische Abschaltung im Gerät wird nicht eingerichtet. Bei HA- oder Verbindungs-Ausfall kann das Ventil im letzten Zustand bleiben. Leistungsmessung ist optional.",
+    actorShellyHelp:
+      "Shelly-RPC-Ausgang: Die lokale Abschaltung wird beim Schalten im Gerät eingerichtet und zurückgelesen. Eine Leistungsmessung ist nicht erforderlich.",
     select: "Bitte auswählen",
     virtualHardware:
       "Virtuelles ST1820 und virtueller Aktor. Deine realen Geräte bleiben unberührt.",
@@ -316,7 +326,7 @@ export const TEXT = {
     checkText:
       "Die Zone wird in der gewählten Betriebsart angelegt. Aktive Regelung steuert die ausgewählten Geräte; Simulation und Überwachung schalten keine Geräte. Hardwareprüfungen bleiben als offen markiert.",
     controlSetup:
-      "Beim Anlegen werden am zugeordneten Aktor ein geschlossener Startzustand, ein entkoppelter Eingang und die benötigten Timer-Einstellungen eingerichtet. Der ST1820 kann Sollwert-/Offsetbefehle und einen eigenen Kalibrierungs-Basiseintrag erhalten.",
+      "Der Schaltaktor wird über seine vorhandene Integration gesteuert. Bei Shelly-RPC-Ausgängen werden Startzustand, Eingang und lokaler Timer eingerichtet. Der ST1820 kann Sollwert-/Offsetbefehle und einen eigenen Kalibrierungs-Basiseintrag erhalten.",
     softwareReady: "Softwareprüfung bereit",
     hardwarePending: "Hardwareprüfungen offen",
     create: "Zone anlegen",
@@ -381,9 +391,9 @@ export const TEXT = {
     pendingText:
       "Noch nicht geprüft: 24h-Timer, Timerverlängerung ohne Relaisimpuls, Neustartverhalten, ST1820-Offset und Displayanzeige.",
     docsText:
-      "Simulation, passive Überwachung und aktive Regelung sind getrennte Betriebsarten. Jede Einrichtung beginnt ohne persönliche Vorgaben. Aktive Regelung verwendet die Verbindung der offiziellen Shelly-Integration. Softwaretests verwenden simulierte Geräte; reale Hardwaretests stehen aus.",
+      "Simulation, passive Überwachung und aktive Regelung sind getrennte Betriebsarten. Jede Einrichtung beginnt ohne persönliche Vorgaben. Schaltaktoren verwenden ihre vorhandene HA-Integration; unterstützte Shelly-Ausgänge nutzen zusätzlich den lokalen Geräte-Timer. Softwaretests verwenden simulierte Geräte; reale Hardwaretests stehen aus.",
     safetyText:
-      "60/30 Minuten gelten für normale Regelwechsel. Sommerbetrieb und Ausschalten schließen sofort. Ohne gültige Regeltemperatur wird die Heizfreigabe nicht erneuert; der letzte Zustand bleibt bis zum lokalen Timeout bestehen.",
+      "60/30 Minuten gelten für normale Regelwechsel. Sommerbetrieb und Ausschalten schließen sofort. Ohne gültige Regeltemperatur wird eine vorhandene lokale Heizfreigabe nicht erneuert. Ohne unterstützten Geräte-Timer kann der letzte Schaltzustand bei HA-Ausfall bestehen bleiben.",
     syncText:
       "Sollwerte werden nach Wandgerät-Rückmeldung übernommen. Offline-Befehle werden nicht vorgemerkt. Der Offsetabgleich verwendet eine gespeicherte Basis, damit Korrekturen nicht erneut aufaddiert werden. Nach Neustart wird zuerst der aktuelle Wand-Sollwert übernommen.",
     export: "Konfiguration herunterladen",
@@ -452,7 +462,17 @@ export const TEXT = {
     zone: "Zone",
     polarity: "Actuator type",
     thermostat: "ST1820",
-    actuator: "Shelly 1PM Gen3",
+    actuator: "Switch actuator",
+    localTimeout: "Shutdown during HA outage",
+    timeoutNone: "No supported device-side timeout",
+    timeoutPending: "Device timer supported; currently inactive",
+    timeoutConfirmed: "Timer confirmed on device",
+    timeoutSimulated: "Simulated device timer",
+    timeoutUnknown: "Not yet known",
+    actorGenericHelp:
+      "This actuator is switched through Home Assistant. No device-side timeout is configured. During an HA or connection outage the valve may remain in its last state. Power measurement is optional.",
+    actorShellyHelp:
+      "Shelly RPC output: the device-side timeout is configured and read back when switching. Power measurement is not required.",
     select: "Select",
     virtualHardware:
       "Virtual ST1820 and actuator. Your real devices remain untouched.",
@@ -480,7 +500,7 @@ export const TEXT = {
     checkText:
       "The zone is created in the selected mode. Active control operates the selected devices; simulation and monitoring do not switch devices. Hardware checks remain pending.",
     controlSetup:
-      "Creating the zone configures the assigned actuator's closed startup state, detached input and required timers. The ST1820 can receive setpoint/offset commands and a dedicated calibration baseline entry.",
+      "The actuator uses its existing integration. Shelly RPC outputs also configure startup state, input and local timeout. The ST1820 can receive setpoint/offset commands and a dedicated calibration baseline entry.",
     softwareReady: "Ready for software testing",
     hardwarePending: "Hardware checks pending",
     create: "Create zone",
@@ -544,9 +564,9 @@ export const TEXT = {
     pendingText:
       "Not yet verified: 24h timer, renewal without relay impulse, restart behavior, ST1820 offset and display.",
     docsText:
-      "Simulation, monitoring and active control are separate operating modes. Setup starts without personal presets. Active control uses the official Shelly integration connection. Software tests use emulated devices; hardware tests are pending.",
+      "Simulation, monitoring and active control are separate operating modes. Setup starts without personal presets. Actuators use their existing HA integration; supported Shelly outputs also use their local device timer. Software tests use emulated devices; hardware tests are pending.",
     safetyText:
-      "60/30 minutes apply to normal regulation transitions. Summer mode and switching off close immediately. Without a valid control temperature, the heating lease is not renewed and the last state remains until the local timeout.",
+      "60/30 minutes apply to normal regulation transitions. Summer mode and switching off close immediately. Without a valid control temperature, an existing device-side lease is not renewed. Without a supported device timer, the last output state can persist during an HA outage.",
     syncText:
       "Setpoints are accepted after wall-device feedback. Offline commands are not queued. Offset synchronization uses a saved baseline to avoid adding corrections repeatedly. The current wall setpoint is adopted first after restarting.",
     export: "Download configuration",

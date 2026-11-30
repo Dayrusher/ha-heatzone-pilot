@@ -27,3 +27,9 @@ Die ursprüngliche Basis liegt zusätzlich unter einem eigenen [KVS-Schlüssel](
 - Der Gerätestatus wird nach HA-Neustart neu gelesen. Eine noch aktive bestätigte lokale Freigabe kann weiterlaufen; unbestätigte gespeicherte Ausgangszustände werden nicht wiederhergestellt.
 - Fehler einer Zone verhindern nicht die Prüfung und Regelung unabhängiger Zonen. Geräte-I/O ist zeitlich begrenzt; reine Simulation nutzt diesen Transport nie.
 - Die HA-interne Verbindungsschnittstelle ist auf Core 2026.11.3 bezogen. Der entsprechende Zugriff ist in [HA ShellyEntryData](https://github.com/home-assistant/core/blob/2026.11.3/homeassistant/components/shelly/coordinator.py) und der [nativen RPC-Entität](https://github.com/home-assistant/core/blob/2026.11.3/homeassistant/components/shelly/entity.py) nachvollziehbar. Andere Core-Versionen müssen separat geprüft werden.
+
+## Modellunabhängige Aktoren ab 0.3.0b2
+
+Der Shelly-1PM-Modellfilter entfällt. Als native Shelly-RPC-Ausgänge werden die tatsächlichen switch-Komponenten der offiziellen Integration verwendet. Der Ausgangskanal wird aus der registrierten Entitätsbindung abgeleitet und bei jedem Switch-Aufruf geprüft. Ein anderer Kanal darf nicht geschaltet werden. Shelly 1 Gen4 stellt [laut Hersteller](https://shelly-api-docs.shelly.cloud/gen2/Devices/Gen4/Shelly1G4/) switch:0 und Timer bereit; eine konkrete Hardware-/Firmwareabnahme bleibt separat.
+
+Allgemeine HA-Schaltaktoren verwenden switch.turn_on/turn_off. Danach muss die native Entität den angeforderten Zustand melden. Hier wird kein autonomer Geräte-Timer konfiguriert, kein Erfolg eines solchen Timers behauptet und keine herstellerspezifische Konfiguration verändert. Der Schaltzustand kann bei ausgefallenem HA bestehen bleiben. Leistungssensoren sind optional; unklare Zuordnungen bleiben leer.

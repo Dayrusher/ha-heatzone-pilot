@@ -256,8 +256,11 @@ class Controller:
         summer: bool = False,
         running: bool = True,
         actuator_available: bool = True,
+        local_timeout: bool = True,
     ) -> ZoneState:
         s, c = self.state, self.config
+        if not local_timeout:
+            s.lease_deadline = s.last_renewed = None
         elapsed = max(0, now - s.last_evaluated) if s.last_evaluated is not None else 0
         if s.opened:
             until = min(now, s.lease_deadline) if s.lease_deadline is not None else now
@@ -314,7 +317,7 @@ class Controller:
         else:
             s.reason = "heating" if desired else "satisfied"
         self._switch(desired, now)
-        if s.opened and (s.last_renewed is None or now - s.last_renewed >= c.renew_seconds):
+        if local_timeout and s.opened and (s.last_renewed is None or now - s.last_renewed >= c.renew_seconds):
             s.last_renewed = now
             s.lease_deadline = now + c.lease_seconds
         return s

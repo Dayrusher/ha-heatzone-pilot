@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "HeatZone Pilot",
-        "description": "Beginne mit einer leeren Installation. Die Simulation verwendet ausschließlich virtuelle Geräte. Die Überwachung liest vorhandene ST1820- und Shelly-1PM-Gen3-Entitäten aus der offiziellen Shelly-Integration. Aktive Regelung steuert die zugeordneten Ventile und synchronisiert Wand-Sollwerte und Offsets. Die Simulation greift auf keine Geräte zu.",
+        "description": "Beginne mit einer leeren Installation. Die Simulation verwendet ausschließlich virtuelle Geräte. Die Überwachung liest vorhandene ST1820-Entitäten aus der offiziellen Shelly-Integration und geeignete HA-Schaltaktoren. Aktive Regelung steuert die zugeordneten Ventile und synchronisiert Wand-Sollwerte und Offsets. Die Simulation greift auf keine Geräte zu.",
         "data": {
           "mode": "Betriebsart"
         },

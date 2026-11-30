@@ -271,6 +271,7 @@ class Engine:
                     summer=self.summer,
                     running=not self.paused,
                     actuator_available=bool(inp.get("actuator_online", False)),
+                    local_timeout=bool(inp.get("local_timeout", True)),
                 )
             else:
                 state = c.state
@@ -310,7 +311,9 @@ class Engine:
             issues.add("actuator_unavailable")
         if self.sync[zid].status not in ("initializing", "synchronized", "device_changed", "pending"):
             issues.add("sync_error")
-        if issues & {"no_temperature", "actuator_unavailable"}:
+        if not inp.get("local_timeout", True):
+            self._fault_lease_start.pop(zid, None)
+        elif issues & {"no_temperature", "actuator_unavailable"}:
             if zid not in self._fault_lease_start and last_renewed is not None:
                 self._fault_lease_start[zid] = last_renewed
         else:

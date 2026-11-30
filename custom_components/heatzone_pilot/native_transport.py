@@ -22,6 +22,14 @@ class NativeShellyTransport:
     def __init__(self, hass, *, enabled=False):
         self.hass, self.enabled = hass, enabled
 
+    def switch_id(self, entity_id):
+        from .actuator import shelly_channel
+
+        channel = shelly_channel(er.async_get(self.hass).async_get(entity_id))
+        if channel is None:
+            raise DeviceError("unsupported_shelly_binding")
+        return channel
+
     async def call(self, entity_id, method, params):
         if method not in READS | WRITES or method in WRITES and not self.enabled:
             raise DeviceError("hardware_writes_locked")
@@ -43,6 +51,8 @@ class NativeShellyTransport:
         state = self.hass.states.get(entity_id)
         if state is None or state.state in ("unknown", "unavailable"):
             raise DeviceError("shelly_connection_unavailable")
+        if method.startswith("Switch.") and params.get("id") != self.switch_id(entity_id):
+            raise DeviceError("unsupported_shelly_binding")
         try:
             async with asyncio.timeout(5):
                 result = await device.call_rpc(method, params)

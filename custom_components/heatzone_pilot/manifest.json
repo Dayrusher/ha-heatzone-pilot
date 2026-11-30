@@ -1,14 +1,25 @@
 {
   "domain": "heatzone_pilot",
   "name": "HeatZone Pilot",
-  "categories": ["climate.thermostats_heating"],
-  "codeowners": ["@handyday9-dotcom"],
+  "categories": [
+    "climate.thermostats_heating"
+  ],
+  "codeowners": [
+    "@handyday9-dotcom"
+  ],
   "config_flow": true,
-  "dependencies": ["frontend", "http", "panel_custom", "persistent_notification", "shelly", "websocket_api"],
+  "dependencies": [
+    "frontend",
+    "http",
+    "panel_custom",
+    "persistent_notification",
+    "shelly",
+    "websocket_api"
+  ],
   "documentation": "https://github.com/handyday9-dotcom/ha-heatzone-pilot",
   "integration_type": "service",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/handyday9-dotcom/ha-heatzone-pilot/issues",
   "requirements": [],
-  "version": "0.3.0b1"
+  "version": "0.3.0b2"
 }

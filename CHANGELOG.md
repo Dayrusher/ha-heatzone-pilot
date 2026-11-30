@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0b2 — 30.11.2026
+
+Modellbindung der Aktoren entfernt. Geeignete HA-Schaltentitäten werden über ihre vorhandene Integration geschaltet und erst nach Zustandsrückmeldung bestätigt. Shelly-RPC-Ausgänge, einschließlich Shelly 1 Gen4, behalten die lokale Freigabe und Rückleseprüfung; Mehrkanalgeräte verwenden den ausgewählten Ausgang. Leistungsmessung ist optional und wird bei mehreren Kanälen nicht versehentlich einem anderen Ausgang zugeordnet.
+
+Ohne unterstützten Geräte-Timer werden keine Freigabe oder deren Ablauf erfunden. Einrichtung und Live-Monitor zeigen die fehlende lokale Abschaltung; die zugehörigen Timerfelder werden ausgeblendet. Konfigurationsschalter und eigene Integrationsschalter sind ausgeschlossen. Zusätzliche Prüfungen decken allgemeines HA-Schalten, NC/NO, verspätete/fehlende Rückmeldung, passive Sperre, Gen4-Erkennung und Kanalbindung ab.
+
 ## 0.3.0b1 — 30.11.2026
 
 Erste öffentliche Testausgabe vorbereitet: HACS-Metadaten, echte GitHub-Verweise, lokales Brand-Icon, Fehlervorlagen und Installations-/Update-Anleitung. GitHub-Workflows prüfen Software, HACS und Hassfest und erstellen erst nach erfolgreichen Prüfungen eine Veröffentlichung oder einen Release-Entwurf. Versionsnummer, Tag und Repository werden vor dem Release auf Übereinstimmung geprüft.

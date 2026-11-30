@@ -378,7 +378,9 @@ class HaContractTests(unittest.IsolatedAsyncioTestCase):
             state=ConfigEntryState.LOADED,
             runtime_data=SimpleNamespace(rpc=SimpleNamespace(device=device, last_update_success=True)),
         )
-        entity = SimpleNamespace(platform="shelly", config_entry_id="shelly-entry")
+        entity = SimpleNamespace(
+            platform="shelly", config_entry_id="shelly-entry", unique_id="mac-switch:0-output"
+        )
         registry = SimpleNamespace(async_get=lambda _: entity)
         transport = transport_module.NativeShellyTransport(self.hass, enabled=True)
         params = {"id": 0, "on": True, "toggle_after": 86400}
@@ -435,6 +437,7 @@ class HaContractTests(unittest.IsolatedAsyncioTestCase):
             "notify_targets": [],
         }
         manager.runner.protocol.transport = CheckedTransport(fake, transport_module.DeviceError)
+        manager.runner.actuator = manager.runner.protocol
         await manager.async_start()
         self.assertTrue(fake.relay)
         await manager.async_command("target", {"zone_id": "a", "value": 23}, manager.engine.revision)

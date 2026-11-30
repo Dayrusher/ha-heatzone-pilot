@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "HeatZone Pilot",
-        "description": "Start with an empty installation. Simulation uses virtual devices only. Monitoring reads existing ST1820 and Shelly 1PM Gen3 entities from the official Shelly integration. Active control switches the assigned valves and synchronizes wall setpoints and offsets. Simulation never accesses devices.",
+        "description": "Start with an empty installation. Simulation uses virtual devices only. Monitoring reads existing ST1820 entities from the official Shelly integration and suitable Home Assistant switch actuators. Active control switches the assigned valves and synchronizes wall setpoints and offsets. Simulation never accesses devices.",
         "data": {
           "mode": "Operating mode"
         },

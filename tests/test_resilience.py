@@ -13,6 +13,16 @@ Engine = load("engine").Engine
 
 
 class ConfigurationBoundaryTests(unittest.TestCase):
+    def test_actuator_without_local_timer_never_invents_an_expiry(self):
+        controller = core.Controller(core.ZoneConfig.parse({"id": "a", "name": "A"}, simulation=True))
+        controller.evaluate(0, core.Reading(19), [], local_timeout=False)
+        self.assertTrue(controller.state.opened)
+        self.assertIsNone(controller.state.lease_deadline)
+        controller.evaluate(100000, core.Reading(None), [], running=False, local_timeout=False)
+        self.assertTrue(controller.state.opened)
+        self.assertIsNone(controller.state.last_renewed)
+        self.assertNotEqual(controller.state.reason, "lease_expired")
+
     def test_initial_target_obeys_custom_range_after_first_tick(self):
         engine = Engine(simulation=True)
         engine.put_zone({"id": "a", "name": "A", "min_target": 25, "max_target": 30})

@@ -1,4 +1,4 @@
-# Prüfprotokoll — HeatZone Pilot 0.3.0b1
+# Prüfprotokoll — HeatZone Pilot 0.3.0b2
 
 Stand: 30.11.2026. Ergebnis: aktiver Steuerungs- und Geräteprotokollpfad implementiert und mit emulierten Geräten geprüft. Keine Installation auf dem persönlichen Home Assistant und keine Hardwareabnahme.
 
@@ -6,15 +6,15 @@ Stand: 30.11.2026. Ergebnis: aktiver Steuerungs- und Geräteprotokollpfad implem
 
 | Prüfung | Umgebung | Ergebnis |
 | --- | --- | --- |
-| Fachlogik, Ausfall-/Grenzfälle, Simulator, Geräteprotokoll und Paketierung | Python 3.12.14, unittest | 107 bestanden |
-| Isolierte HA-Adapter-Vertragstests | Python 3.14.2, HA Core 2026.11.3, unittest | 22 bestanden |
-| Frontendmodell, Texte, aktive/passive Bedienrechte und Basis-Rendering | Node, node:test | 15 bestanden |
+| Fachlogik, Ausfall-/Grenzfälle, Simulator, Geräteprotokoll und Paketierung | Python 3.12.14, unittest | 108 bestanden |
+| Isolierte HA-Adapter-Vertragstests | Python 3.14.2, HA Core 2026.11.3, unittest | 30 bestanden |
+| Frontendmodell, Texte, aktive/passive Bedienrechte und Basis-Rendering | Node, node:test | 16 bestanden |
 | Echter Core, installiertes ZIP, HTTP-/WebSocket-/Entitätslebenszyklus | Python 3.14.2, HA Core 2026.11.3, Windows, Loopback | Erstinstallation und separater Neustart bestanden |
 | Python-Lint und Format | Ruff 0.17.6 | bestanden |
 | JavaScript-/CSS-Format | Prettier 3.7.4 | bestanden |
 | Python-Syntax | compileall | bestanden |
 
-Insgesamt 144 Einzeltests und zwei zusätzliche Core-Systemabläufe bestanden. Der aktive Pfad ist kein bloßer deaktivierter Platzhalter mehr: derselbe ActiveRunner und derselbe ShellyProtocol werden vom HA-Manager verwendet und von den Tests über eine unabhängige RPC-Geräteemulation ausgeführt.
+Insgesamt 154 Einzeltests und zwei zusätzliche Core-Systemabläufe bestanden. Der aktive Pfad ist kein bloßer deaktivierter Platzhalter mehr: derselbe ActiveRunner und derselbe ShellyProtocol werden vom HA-Manager verwendet und von den Tests über eine unabhängige RPC-Geräteemulation ausgeführt.
 
 ## Geprüfte Geräteabläufe
 
@@ -36,7 +36,7 @@ Insgesamt 144 Einzeltests und zwei zusätzliche Core-Systemabläufe bestanden. D
 
 ## Home-Assistant-Vertragstests
 
-Die 22 HA-Tests verwenden echte Klassen aus HA Core für Config-Flow, Entitäten, Store und WebSocket-Anbindung. Sie prüfen unter anderem Administratorpflicht, Validierung, Lebenszyklus, fehlerhaften Panelstart, Asset-Registrierung, passiven Modus und echte Store-Dateirundläufe ohne restaurierte offene Ausgänge oder Leases. Der zusätzliche Test beendet den Manager während eines laufenden Vorgangs und prüft, dass auch danach eingereihte Benachrichtigungsaufgaben zuverlässig beendet werden.
+Die 30 HA-Tests verwenden echte Klassen aus HA Core für Config-Flow, Entitäten, Store und WebSocket-Anbindung. Sie prüfen unter anderem Administratorpflicht, Validierung, Lebenszyklus, fehlerhaften Panelstart, Asset-Registrierung, passiven Modus und echte Store-Dateirundläufe ohne restaurierte offene Ausgänge oder Leases. Der zusätzliche Test beendet den Manager während eines laufenden Vorgangs und prüft, dass auch danach eingereihte Benachrichtigungsaufgaben zuverlässig beendet werden.
 
 Neu geprüft sind außerdem: leere aktive Einrichtung ohne einen Geräteaufruf; Wiederverwendung der bestehenden offiziellen Shelly-Verbindung; Sperre von Schreibzugriffen im passiven Transport; Ablehnung fremder RPC-Methoden und nicht verfügbarer Entitäten. Ein HA-Manager-Vertragstest führt aktive Sollwertänderung und Sommerbetrieb gegen die RPC-Emulation aus.
 
@@ -58,7 +58,7 @@ Grenzen: Shelly, Bluetooth und Hardwareerkennung werden im minimalen Core-Test a
 
 Der reproduzierbare Test `python tools/run_scenarios.py --output testlauf.json` verarbeitet sieben virtuelle Zonen über sieben simulierte Tage in Minutenschritten: 70.567 Zonenbewertungen, NC/NO, Referenz- und ST1820-Betrieb, veraltete Meldungen, Temperatur-/Aktorausfälle, 30 Stunden Steuerungspause, Sommerbetrieb, deaktivierte Zone und ein Neustart. Die geprüften Invarianten bestanden. Dieser lange Test betrifft die Fachlogik; er ist kein siebentägiger Hardwarelauf und kein validiertes thermisches Gebäudemodell.
 
-Coverage 7.18.0 misst 91 % Anweisungsabdeckung über core.py, engine.py, notifications.py, synchronization.py, hardware.py und active.py zusammen (881 Anweisungen). Diese Zahl gilt ausschließlich für diese HA-unabhängigen Module. Die HA-Adapter und das Frontend sind darin nicht enthalten.
+Coverage 7.18.0 misst 91 % Anweisungsabdeckung über core.py, engine.py, notifications.py, synchronization.py, hardware.py und active.py zusammen (897 Anweisungen). Diese Zahl gilt ausschließlich für diese HA-unabhängigen Module. Die HA-Adapter und das Frontend sind darin nicht enthalten.
 
 ## Oberfläche
 
@@ -73,3 +73,7 @@ Für die erste Oberfläche 0.1.0 wurden Assistent, Referenzrückfall, Heizanford
 Keine reale Firmware-, Schalt-, Verdrahtungs-, Display-, Netzwerkausfall- oder Neustartprüfung. Insbesondere tatsächliche maximale Timerdauer, Erneuerung ohne Relaisimpuls, Cancel-Verhalten und Gerätestartzustände sind später anhand HARDWARE-TESTPLAN.md zu bestätigen. Die persönliche HA-Einrichtungsprüfung durch den Benutzer steht aus. Die 60/30-Minuten-Versuchswerte, Hysterese und Glättung sind noch nicht anhand realer Heizkurven abgestimmt.
 
 Diese offenen Geräteprüfungen beschreiben die Grenzen der Softwareprüfung. Sie wurden nicht als Grund verwendet, den aktiven Steuerungscode unvollständig zu lassen.
+
+## Aktoren ohne Modellfilter
+
+Acht weitere HA-Vertragstests prüfen Gen4-/herstellerunabhängige Auswahl, Ausschluss eigener und Konfigurationsschalter, bestätigtes NC-/NO-Schalten über HA-Aktionen mit verzögerter Rückmeldung, Fehler ohne Zustandsbestätigung, passive Schreibsperre, unbekannten Zustand, den ausgewählten Shelly-Kanal mit lokalem Timer und den vollständigen allgemeinen Runner ohne erfundene Freigabe sowie Erholung nach einer erst verspätet bestätigten HA-Schaltaktion. Ein zusätzlicher Fachlogiktest prüft fehlende lokale Abschaltung; ein Frontendtest prüft sichtbaren Hinweis und ausgeblendete Timerfelder. Die HA-Aktorschicht ist von der ausschließlich HA-unabhängigen Coverage-Messung ausgenommen. Keine echten Geräte wurden geschaltet.

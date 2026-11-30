@@ -1,8 +1,8 @@
 # HeatZone Pilot
 
-Home-Assistant-Custom-Integration für zonenweise Fußbodenheizungsregelung mit ST1820, Shelly 1PM Gen3 und optionalen externen Referenzsensoren.
+Home-Assistant-Custom-Integration für zonenweise Fußbodenheizungsregelung mit ST1820, geeigneten Home-Assistant-Schaltaktoren und optionalen externen Referenzsensoren. Shelly 1 Gen4 wird über die offizielle Shelly-Integration unterstützt.
 
-**Öffentliche Testversion 0.3.0b1 · Zielstand Home Assistant Core 2026.11.3.**
+**Öffentliche Testversion 0.3.0b2 · Zielstand Home Assistant Core 2026.11.3.**
 
 Diese Ausgabe enthält den aktiven Steuerungspfad einschließlich Gerätebefehlen, Rückleseprüfung, lokalem Shelly-Timer und ST1820-Offsetabgleich. Entwickelt und geprüft wurde lokal mit simulierten Geräten, isolierten HA-Core-Klassen und echtem HA Core in einer separaten Testkonfiguration. Es wurde nichts auf dem persönlichen Home Assistant installiert, eingerichtet oder an echten Geräten getestet. Die erste persönliche Einrichtung führt der Benutzer selbst durch.
 
@@ -22,22 +22,33 @@ Jede Einrichtung beginnt mit null Zonen. Die Betriebsart ist Teil des Integratio
 - NC und NO pro Zone. Ventilzustand wird wie vereinbart aus Relais und Polarität abgeleitet; keine physische Positionsüberwachung.
 - Manuelle Temperaturkorrektur oder Mittelwert gültiger Referenzsensoren. Bei Referenzausfall gültiger ST1820 mit optionalem Rückfalloffset; Information statt Temperatur-Alarm.
 - Hysterese, einstellbare Glättung sowie 60/30 Minuten als unverbindliche Start-/Versuchswerte. Sommerbetrieb und AUS schließen ohne die normalen Mindestzeiten.
-- Lokale, standardmäßig 24 Stunden begrenzte Heizfreigabe, standardmäßig alle fünf Minuten nach erfolgreicher gültiger Regelung erneuert. Kein eigenständiger Frostschutz- oder Ersatzregler.
+- Bei unterstützten Shelly-RPC-Ausgängen lokale, standardmäßig 24 Stunden begrenzte Heizfreigabe, standardmäßig alle fünf Minuten nach erfolgreicher gültiger Regelung erneuert. Kein eigenständiger Frostschutz- oder Ersatzregler.
 - Sollwert-Synchronisation mit Rückmeldung, Übernahme neuer Wandwerte und verworfenen Offline-Anforderungen.
 - Geräteoffset mit gespeicherter Basis, begrenzter Schreibhäufigkeit und Rückleseprüfung. Korrekturen addieren sich nach Neustart oder erneuter Einrichtung nicht erneut auf.
 - Live-Monitor mit Geräte-/Timerbestätigung und Offsetstatus, Kurven, native Climate-/Sensor-/Sommer-Entitäten, grafische Meldungsregeln, Diagnose- und Konfigurationsexport.
 
 ## Software-Abhängigkeiten
 
-Benötigt werden diese Integration und die offizielle Shelly-Integration. Keine selbst anzulegenden Helfer, Automationen, MQTT-Broker, Node-RED oder Generic Thermostat.
+Benötigt werden diese Integration, die offizielle Shelly-Integration für den ST1820 und die bereits vorhandene Integration des gewählten Schaltaktors. Keine selbst anzulegenden Helfer, Automationen, MQTT-Broker, Node-RED oder Generic Thermostat.
 
-Geräteverbindungen und Zugangsdaten gehören weiterhin der offiziellen Shelly-Integration. HA bietet für die benötigte atomare Kombination von Relaiszustand und Timer keine allgemeine öffentliche Shelly-Aktion. Deshalb kapselt `native_transport.py` den Zugriff auf die vorhandene `ShellyEntryData.rpc.device.call_rpc`-Verbindung. Dieser kleine Adapter ist für HA Core 2026.11.3 entwickelt und isoliert geprüft; er ist keine versionsunabhängige öffentliche HA-Erweiterungsschnittstelle. Andere Core-Versionen benötigen eine entsprechende Kompatibilitätsprüfung. Eigene Gerätesitzungen, IP-Adressen oder Zugangsdaten werden nicht angelegt.
+Schaltaktoren werden anhand ihrer HA-Entität und Funktionen ausgewählt, ohne Modell-Whitelist. Allgemeine Aktoren verwenden die vorhandenen HA-Schaltaktionen. Die Leistungsmessung ist optional. Bei Shelly-RPC-Ausgängen, einschließlich Shelly 1 Gen4, verwendet die Integration zusätzlich den lokalen Geräte-Timer. Geräteverbindungen und Zugangsdaten bleiben bei den vorhandenen Integrationen. HA bietet für die benötigte atomare Kombination von Relaiszustand und Timer keine allgemeine öffentliche Shelly-Aktion. Deshalb kapselt `native_transport.py` den Zugriff auf die vorhandene `ShellyEntryData.rpc.device.call_rpc`-Verbindung. Dieser kleine Adapter ist für HA Core 2026.11.3 entwickelt und isoliert geprüft; er ist keine versionsunabhängige öffentliche HA-Erweiterungsschnittstelle. Andere Core-Versionen benötigen eine entsprechende Kompatibilitätsprüfung. Eigene Gerätesitzungen, IP-Adressen oder Zugangsdaten werden nicht angelegt.
+
+## Schaltaktoren und Abschaltung bei HA-Ausfall
+
+| Aktor-Anbindung | Schalten | Abschaltung unabhängig von HA |
+| --- | --- | --- |
+| Unterstützter Shelly-RPC-Ausgang, z. B. Shelly 1 Gen4 über die offizielle Shelly-Integration | Bestätigte RPC-Befehle mit dem gewählten Kanal | Lokaler Timer wird eingerichtet und geprüft |
+| Geeignete normale HA-`switch`-Entität, z. B. Zigbee-, Matter- oder andere Relais | Native HA-Schaltaktion mit anschließender Zustandsbestätigung | Keine Geräte-Abschaltung durch HeatZone Pilot eingerichtet |
+
+Ohne unterstützten lokalen Timer kann der letzte Schaltzustand bei HA-/Verbindungsausfall bestehen bleiben. Einrichtung und Live-Monitor weisen das aus. Zeitbegrenzungs- und Erneuerungsfelder werden nur für unterstützte Aktoren angeboten. Es wird keine nicht vorhandene Gerätefreigabe als bestätigt oder abgelaufen ausgegeben. Auch ohne Timer gelten Hysterese, Mindestzeiten, NC/NO, Sommerbetrieb und AUS während laufender, erreichbarer Steuerung.
+
+Konfigurationsschalter und eigene HeatZone-Pilot-Schalter werden ausgeschlossen. Ein in einem anderen Integrationsweg eingebundener Shelly (z. B. Matter) wird wie ein allgemeiner HA-Schalter behandelt; die Shelly-RPC-Zeitbegrenzung benötigt die offizielle Shelly-Anbindung.
 
 ## Was aktive Regelung am zugeordneten Gerät konfiguriert
 
-Am Aktor werden Eingang `detached`, automatische EIN-/AUS-Zeiten deaktiviert und ein zur Ventilpolarität passender geschlossener Startzustand gewählt (NC AUS, NO EIN). Andere Schutzschwellen, Netzwerkeinstellungen und die Vaillant-Regelung werden nicht verändert. Die Konfiguration wird zurückgelesen. Ein erforderlicher Geräteneustart wird gemeldet; die Integration startet das Gerät nicht selbst neu.
+Bei unterstützten Shelly-RPC-Ausgängen werden Eingang `detached`, automatische EIN-/AUS-Zeiten deaktiviert und ein zur Ventilpolarität passender geschlossener Startzustand gewählt (NC AUS, NO EIN). Andere Schutzschwellen, Netzwerkeinstellungen und die Vaillant-Regelung werden nicht verändert. Die Konfiguration wird zurückgelesen. Ein erforderlicher Geräteneustart wird gemeldet; die Integration startet das Gerät nicht selbst neu.
 
-Öffnen und Verlängern verwenden denselben Relaiszustand mit `toggle_after`. Die Rückmeldung muss den gewünschten Ausgang und eine passende verbleibende Freigabe zeigen. Ohne bestätigten Timer wird keine neue Freigabe angezeigt; soweit die Verbindung noch funktioniert, wird ein Schließbefehl versucht. Normales Schließen löscht den Flip-back-Timer und prüft das Ergebnis, damit er später nicht versehentlich wieder öffnet. Nach fehlgeschlagenen Öffnungsbefehlen werden weitere Versuche begrenzt; Schließanforderungen bleiben möglich.
+Bei diesen Shelly-Ausgängen verwenden Öffnen und Verlängern denselben Relaiszustand mit `toggle_after`. Die Rückmeldung muss den gewünschten Ausgang und eine passende verbleibende Freigabe zeigen. Ohne bestätigten Timer wird keine neue Freigabe angezeigt; soweit die Verbindung noch funktioniert, wird ein Schließbefehl versucht. Normales Schließen löscht den Flip-back-Timer und prüft das Ergebnis, damit er später nicht versehentlich wieder öffnet. Nach fehlgeschlagenen Öffnungsbefehlen werden weitere Versuche begrenzt; Schließanforderungen bleiben möglich.
 
 Der ST1820-Basisoffset wird vor der ersten Korrektur in einem eigenen kleinen KVS-Eintrag `heatzone_pilot.offset_base.v1` verankert und im HA-Store gesichert. Der Geräteeintrag bleibt bei Entfernen des HA-Eintrags erhalten, damit die bereits angewandte Korrektur beim erneuten Einrichten nicht zur neuen Basis wird. Andere KVS-Einträge werden nicht gelesen oder verändert. Der Abgleich erfolgt höchstens alle 15 Minuten mit 0,1-Grad-Schwelle; die Software begrenzt Geräteoffsets auf ±5 °C. Eine darüber hinausgehende gültige Regeltemperatur bleibt trotzdem gültig, auch wenn die Anzeige nicht vollständig abgeglichen werden kann.
 
@@ -103,8 +114,8 @@ Zwei weitere Systemabläufe starten echten Core mit HTTP, WebSocket, Frontend un
 
 ```sh
 python tools/package_release.py --output build
-python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.3.0b1-Integration.zip --config hzp-system-test --report build/core-initial.json
-python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.3.0b1-Integration.zip --config hzp-system-test --phase restart --report build/core-restart.json
+python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.3.0b2-Integration.zip --config hzp-system-test --report build/core-initial.json
+python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.3.0b2-Integration.zip --config hzp-system-test --phase restart --report build/core-restart.json
 ```
 
 Der erste Ablauf benötigt einen unbenutzten Testordner namens `hzp-system-*`; der zweite verwendet denselben Ordner. Der HTTP-Server bindet ausschließlich an `127.0.0.1:7183` und wird nach dem Ablauf beendet. Shelly und externe Hardwareerkennung werden ausdrücklich nicht gestartet. Die Systemprüfung ersetzt keine echte Shelly- oder Hardwareabnahme. Unter Windows wird Core für den Test programmgesteuert gestartet; eine unterstützte produktive Windows-Installation wird damit nicht behauptet.

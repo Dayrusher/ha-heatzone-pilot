@@ -8,21 +8,24 @@ from .hardware import Calibration, DeviceError, ShellyProtocol
 
 
 class ActiveRunner:
-    def __init__(self, engine, adapter, transport, save):
+    def __init__(self, engine, adapter, transport, save, actuator_factory=None):
         self.engine, self.adapter, self.save = engine, adapter, save
         self.protocol = ShellyProtocol(transport)
+        self.actuator = actuator_factory(self.protocol) if actuator_factory else self.protocol
         self.wall_readings = {}
         self.faults = {}
 
     async def sample(self, zid, now):
         engine, config = self.engine, self.engine.zones[zid]
         data = self.adapter.read(config)
+        capabilities = getattr(self.actuator, "capabilities", None)
+        data["local_timeout"] = capabilities(config)["local_timeout"] if capabilities else True
         state = engine.controllers[zid].state
         engine.executions[zid] = {"status": "observing", "issue": None}
         try:
             async with asyncio.timeout(10):
-                await self.protocol.prepare(config)
-                observed = await self.protocol.actor_status(config)
+                await self.actuator.prepare(config)
+                observed = await self.actuator.actor_status(config)
             if state.opened != observed.opened and state.last_evaluated is not None:
                 state.last_transition = now
             if (
@@ -38,14 +41,26 @@ class ActiveRunner:
                 if observed.remaining is not None and observed.remaining <= config.lease_seconds + 2
                 else 0
             )
-            state.lease_deadline = now + (remaining or 0) if observed.opened else None
+            state.lease_deadline = (
+                now + (remaining or 0) if observed.opened and observed.local_timeout else None
+            )
             state.last_renewed = (
                 state.lease_deadline - config.lease_seconds if state.lease_deadline is not None else None
             )
             data["actuator_online"] = True
             data["relay"] = observed.relay
             data["actor_timer_remaining"] = observed.remaining
+            data["local_timeout"] = observed.local_timeout
+            engine.executions[zid]["local_timeout"] = observed.local_timeout
             engine.executions[zid]["status"] = "observed"
+            if (
+                not observed.local_timeout
+                and self.faults.get(zid, {}).get("requested_opened") == observed.opened
+            ):
+                # A delayed native HA state report can confirm a previously
+                # timed-out generic command; there is no periodic lease write
+                # that would otherwise clear that error later.
+                self.faults.pop(zid, None)
             if zid in self.faults:
                 engine.executions[zid].update(status="error", issue=self.faults[zid]["issue"])
         except (DeviceError, TimeoutError) as error:
@@ -112,11 +127,18 @@ class ActiveRunner:
         ):
             try:
                 async with asyncio.timeout(10):
-                    confirmed = await self.protocol.set_valve(config, state.opened)
+                    confirmed = await self.actuator.set_valve(config, state.opened)
                 state.relay, state.opened = confirmed.relay, confirmed.opened
-                state.lease_deadline = now + confirmed.remaining if confirmed.opened else None
-                state.last_renewed = now if confirmed.opened else None
-                execution.update(status="confirmed", issue=None, timer_confirmed=confirmed.opened)
+                state.lease_deadline = (
+                    now + confirmed.remaining if confirmed.opened and confirmed.local_timeout else None
+                )
+                state.last_renewed = now if confirmed.opened and confirmed.local_timeout else None
+                execution.update(
+                    status="confirmed",
+                    issue=None,
+                    timer_confirmed=confirmed.opened and confirmed.local_timeout,
+                    local_timeout=confirmed.local_timeout,
+                )
                 self.faults.pop(zid, None)
             except (DeviceError, TimeoutError) as error:
                 # Never publish a new lease or output merely because it was
@@ -126,6 +148,7 @@ class ActiveRunner:
                 execution.update(status="error", issue=str(error) or "device_command_failed")
                 self.faults[zid] = {
                     "issue": execution["issue"],
+                    "requested_opened": state.opened,
                     "retry_at": now + max(30, min(config.min_off, 1800)),
                 }
                 engine.event(zid, "actuation_failed", "alarm")

@@ -39,3 +39,7 @@ Version 0.2.1 enthält den aktiven Steuerungs- und Geräteprotokollpfad. Die Ent
 ## Installationsdaten
 
 Die im Chat gezeigten Antriebe sind 230 V AC, NC, 1 W, maximal 550 mA Einschaltstrom, 4 mm Stellweg. Diese Daten werden nicht im Programmcode als allgemeine Vorgabe festgeschrieben. Elektrische Auslegung und mechanische Ventilkompatibilität sind getrennt von diesem Softwaretest zu prüfen.
+
+## Zusätzliche Aktoren ab 0.3.0b2
+
+Shelly 1 Gen4 separat über die offizielle Shelly-Integration prüfen: richtiger Ausgang, Timerverlängerung ohne Relaisimpuls, NC/NO und bestätigter Ablauf. Bei Mehrkanalgeräten jeden verwendeten Ausgang getrennt prüfen. Bei allgemeinen HA-Schaltaktoren Zustandsrückmeldung, AUS/Sommerbetrieb und Verbindungsfehler prüfen. Ohne unterstützten Geräte-Timer muss der Hinweis sichtbar sein; es darf keine autonome Abschaltung als geprüft gelten. Leistungsmessung ist keine Voraussetzung.

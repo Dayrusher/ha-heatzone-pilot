@@ -16,6 +16,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.helpers.storage import Store
 
 from .active import ActiveRunner
+from .actuator import ActuatorRouter
 from .const import DOMAIN, SIGNAL_UPDATE, SIGNAL_ZONES, STORE_VERSION, TICK_SECONDS
 from .core import ValidationError, ZoneConfig, boolean
 from .engine import Engine
@@ -27,7 +28,7 @@ _LOGGER = logging.getLogger(__name__)
 _ISSUE_MESSAGES = {
     "reference_partial": "Einzelne Referenzsensoren fehlen; die übrigen Messwerte werden verwendet.",
     "reference_fallback": "Referenzsensoren fehlen; der ST1820 mit Rückfalloffset wird verwendet.",
-    "no_temperature": "Keine gültige Regeltemperatur verfügbar. Die Heizfreigabe wird nicht erneuert.",
+    "no_temperature": "Keine gültige Regeltemperatur verfügbar. Bitte die Temperaturquelle prüfen.",
     "actuator_unavailable": "Der zugeordnete Aktor ist nicht erreichbar.",
     "sync_error": "Die Sollwert-Synchronisation ist gestört.",
 }
@@ -47,6 +48,7 @@ class HeatZoneManager:
                 self.adapter,
                 NativeShellyTransport(hass, enabled=self.engine.control),
                 self._save_control,
+                actuator_factory=lambda protocol: ActuatorRouter(hass, protocol, enabled=self.engine.control),
             )
             if self.engine.control
             else None

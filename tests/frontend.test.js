@@ -43,6 +43,41 @@ function panel(mode) {
   return instance;
 }
 
+test("generic actuators disclose missing device timeout and hide unsupported timer controls", () => {
+  const view = panel("control");
+  const config = {
+    ...view._state.zones[0].config,
+    actuator: "switch.other",
+    thermostat: "climate.wall",
+    temperature_mode: "manual",
+    min_on: 3600,
+    min_off: 1800,
+    smoothing: 600,
+    max_age: 1800,
+    cold_tolerance: 0.3,
+    hot_tolerance: 0.2,
+    min_target: 5,
+    max_target: 30,
+    target_step: 0.5,
+    lease_seconds: 86400,
+    renew_seconds: 300,
+  };
+  view._state.catalog = {
+    thermostats: [],
+    actuators: [{ entity_id: "switch.other", local_timeout: false }],
+  };
+  view._dialog = { kind: "wizard", step: 3, config };
+  let html = view._wizardHtml();
+  assert.ok(html.includes('name="min_on"'));
+  assert.ok(!html.includes('name="lease_seconds"'));
+  assert.ok(!html.includes('name="renew_seconds"'));
+  view._dialog.step = 4;
+  html = view._wizardHtml();
+  assert.ok(html.includes("Bei HA- oder Verbindungs-Ausfall"));
+  assert.ok(html.includes("nicht eingerichtet"));
+  assert.ok(!html.includes("Shelly 1PM Gen3"));
+});
+
 test("active control exposes setpoints while passive monitoring disables them", () => {
   for (const mode of ["simulation", "monitor", "control"]) {
     const view = panel(mode);

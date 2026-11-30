@@ -33,11 +33,16 @@ class ActuatorReading:
     relay: bool
     opened: bool
     remaining: float | None
+    local_timeout: bool = True
 
 
 class ShellyProtocol:
     def __init__(self, transport):
         self.transport = transport
+
+    def actor_id(self, config):
+        resolver = getattr(self.transport, "switch_id", None)
+        return resolver(config.actuator) if resolver else 0
 
     async def calibration_baseline(self, config, current_offset):
         # Persist only our own small anchor, so removing/re-adding an HA entry
@@ -59,7 +64,10 @@ class ShellyProtocol:
     async def actor_status(self, config):
         response = await self.transport.call(config.actuator, "Shelly.GetStatus", {})
         response = mapping(response)
-        status, system = mapping(response.get("switch:0", {})), mapping(response.get("sys", {}))
+        status, system = (
+            mapping(response.get(f"switch:{self.actor_id(config)}", {})),
+            mapping(response.get("sys", {})),
+        )
         output = status.get("output")
         if not isinstance(output, bool) or status.get("errors"):
             raise DeviceError("actuator_status_invalid")
@@ -81,15 +89,16 @@ class ShellyProtocol:
             "auto_on": False,
             "auto_off": False,
         }
-        current = await self.transport.call(config.actuator, "Switch.GetConfig", {"id": 0})
+        actor_id = self.actor_id(config)
+        current = await self.transport.call(config.actuator, "Switch.GetConfig", {"id": actor_id})
         current = mapping(current)
         if any(current.get(key) != value for key, value in expected.items()):
             result = await self.transport.call(
-                config.actuator, "Switch.SetConfig", {"id": 0, "config": expected}
+                config.actuator, "Switch.SetConfig", {"id": actor_id, "config": expected}
             )
             if result and mapping(result).get("restart_required"):
                 raise DeviceError("device_restart_required")
-            current = await self.transport.call(config.actuator, "Switch.GetConfig", {"id": 0})
+            current = await self.transport.call(config.actuator, "Switch.GetConfig", {"id": actor_id})
             current = mapping(current)
             if any(current.get(key) != value for key, value in expected.items()):
                 raise DeviceError("actuator_config_not_confirmed")
@@ -97,7 +106,7 @@ class ShellyProtocol:
     async def set_valve(self, config, opened):
         if not isinstance(opened, bool):
             raise DeviceError("invalid_valve_command")
-        params = {"id": 0, "on": relay_for_open(config.polarity, opened)}
+        params = {"id": self.actor_id(config), "on": relay_for_open(config.polarity, opened)}
         if opened:
             params["toggle_after"] = finite(config.lease_seconds, 600, 86400, "lease_seconds")
         # Renew by setting the SAME state plus a fresh timer. Never toggle or
@@ -118,7 +127,9 @@ class ShellyProtocol:
             if opened:
                 try:
                     await self.transport.call(
-                        config.actuator, "Switch.Set", {"id": 0, "on": relay_for_open(config.polarity, False)}
+                        config.actuator,
+                        "Switch.Set",
+                        {"id": self.actor_id(config), "on": relay_for_open(config.polarity, False)},
                     )
                 except DeviceError:
                     pass

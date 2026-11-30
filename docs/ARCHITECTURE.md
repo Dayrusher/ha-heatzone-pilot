@@ -47,3 +47,9 @@ Der kurze Panel-Verlauf liegt im begrenzten Arbeitsspeicher. Dauerhafte Aufzeich
 Bereinigte Diagnosen enthalten keine Zonennamen, Entity-IDs, Messwerte, IP-Adressen oder Zugangsdaten. Der ausdrücklich heruntergeladene Konfigurationsexport enthält eigene Zonen, Gerätezuordnungen und die nötigen Kalibrierungsmetadaten.
 
 Reale Firmware-, Ausfall- und Displaytests bleiben eine separate Abnahme. Das verhindert keine weitere Implementierung; der aktive Code ist vorhanden und mit emulierten Geräteantworten prüfbar.
+
+## Aktorabstraktion ab 0.3.0b2
+
+actuator.py trennt Aktorrolle und Hersteller. ActuatorRouter delegiert echte Shelly-RPC-Relaisausgänge an ShellyProtocol und allgemeine HA-Schalter an native switch-Aktionen. Die Bestätigung erfolgt anhand der HA-Entität; ein Aktions-ACK allein genügt nicht. Bei Shelly werden Kanal, Ausgang und Timer zurückgelesen. Der ST1820-Pfad bleibt getrennt über ShellyProtocol angebunden.
+
+Die Laufzeitfähigkeit local_timeout wird in die Fachlogik übernommen. Fehlt sie, werden weder ein lokales Ablaufdatum noch Verlängerungen erzeugt. Fehler werden weiterhin gemeldet; Meldungen mit Lease-Zeitbezug greifen nur bei tatsächlich unterstützter Freigabe. Die Benutzerentscheidung erlaubt diese Aktoren trotz fehlender Geräte-Abschaltung.

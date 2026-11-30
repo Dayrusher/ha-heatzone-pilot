@@ -7,7 +7,7 @@ Alle Temperaturwerte der Fachlogik sind Celsius. Der HA-Leseadapter wandelt Fahr
 | Name | leer | Pflichtfeld, bis 100 Zeichen |
 | Etage / Gruppe | leer | Optionale Gruppierung, bis 100 Zeichen |
 | ST1820 | keine Zuordnung | Native `climate`-Entität aus der offiziellen Shelly-Integration; in Simulation virtuell |
-| Aktor | keine Zuordnung | Native `switch`-Entität eines Shelly 1PM Gen3; in Simulation virtuell |
+| Aktor | keine Zuordnung | Geeignete normale HA-`switch`-Entität; in Simulation virtuell |
 | Stellantrieb | NC | NC oder NO pro Zone |
 | Temperaturmodus | manuell | ST1820 plus Offset oder externe Referenzen |
 | Zusätzlicher Offset | 0 °C | −10 bis +10 °C auf den gemeldeten ST1820-Wert |
@@ -22,7 +22,7 @@ Alle Temperaturwerte der Fachlogik sind Celsius. Der HA-Leseadapter wandelt Fahr
 | Minimaler Sollwert | 5 °C | 5 bis 35 °C, muss kleiner als der Maximalwert sein |
 | Maximaler Sollwert | 30 °C | 5 bis 35 °C |
 | Sollwertschritt | 0,5 °C | 0,1 / 0,5 / 1 °C; reale Geräteschrittweite muss später geprüft werden |
-| Heizfreigabe | 24 h | 10 min bis 24 h im Modell |
+| Heizfreigabe | 24 h | 10 min bis 24 h, nur bei unterstütztem Geräte-Timer |
 | Erneuerung | 5 min | 30 s bis 60 min, muss kleiner als die halbe Freigabedauer sein |
 
 Der Start-Sollwert einer virtuellen Testzone ist 21 °C, begrenzt auf den gewählten Sollwertbereich und gerundet auf die eingestellte Schrittweite. Er ist ein Simulatorwert, keine persönliche Heizvorgabe. Änderungen des Bereichs bleiben auch beim nächsten Regeldurchlauf und nach einem Neustart erhalten. Im Monitoringmodus wird der reale Sollwert vom Wandgerät gelesen; er wird nicht durch einen Schreibbefehl auf die konfigurierten Grenzen verändert.
@@ -42,3 +42,5 @@ Voreinstellungen: Information nach 15 min, Störung nach 15 min, Erinnerung nach
 - `Öffnungsdauer` und `Öffnungszyklen` werden in 0.2.1 nur im Simulator berechnet; reale Monitoringdaten werden nicht als geprüfte Laufzeitmessung ausgegeben.
 - Elektrische Leistung der Antriebe ist keine abgegebene Heizenergie. Falls eine Leistungsentität zum ausgewählten Shelly-Gerät vorhanden ist, wird sie in Watt angezeigt; ohne Messung bleibt die Anzeige leer. Eine automatische Leistungsdiagnose ist in 0.2.1 noch nicht enthalten.
 - Aktive Regelung enthält den Geräteoffset-/Displayabgleich. Ein eigener gespeicherter Basisoffset verhindert erneute Addition. Updates höchstens alle 15 Minuten, Mindeständerung 0,1 °C und Softwarebereich ±5 °C; erforderliche größere Korrekturen machen die Regeltemperatur nicht ungültig. Tatsächliches Display- und Firmwareverhalten ist später am Gerät zu prüfen.
+
+Ab 0.3.0b2 ist keine Leistungsmessung und kein bestimmtes Aktormodell erforderlich. Shelly 1 Gen4 über die offizielle Shelly-Integration nutzt den lokalen Timer. Allgemeine HA-Schalter ohne unterstützten Geräte-Timer haben keine von HeatZone Pilot eingerichtete Abschaltung bei HA-Ausfall; Timerfelder werden für diese Aktoren nicht angeboten.
