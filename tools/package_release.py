@@ -64,7 +64,7 @@ def package(output):
         and p.suffix != ".pyc"
     ]
     integration = output / f"HeatZone-Pilot-{version}-Integration.zip"
-    source = output / f"HeatZone-Pilot-{version}-Quellcode.zip"
+    source = output / f"HeatZone-Pilot-{version}-Source.zip"
     create_zip(integration, component_files)
     create_zip(source, source_files)
     lines = []
@@ -73,37 +73,36 @@ def package(output):
         lines.append(f"{digest}  {path.name}")
         print(f"{path.name}: {path.stat().st_size} bytes, SHA256 {digest}")
     (output / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    quickstart = f"""HeatZone Pilot {version} — Software-Testversion
+    quickstart = f"""HeatZone Pilot {version} — Software release
 
-Es wurde nichts in deinem Home Assistant installiert oder eingerichtet.
+Downloading these files does not install or configure Home Assistant.
 
-Integration.zip: Zur eigenen manuellen Installation in Home Assistant.
-Quellcode.zip: Vollständiger Quellcode, Dokumentation, Tests und lokaler Simulator.
+Integration.zip: Files for your own manual Home Assistant installation.
+Source.zip: Complete source, documentation, tests, and developer simulator.
 
-Ohne Installation testen:
-Die separat ausgelieferte Datei HeatZone-Pilot-Browsertest.html herunterladen
-und per Doppelklick im Browser öffnen. Dort selbst die erste virtuelle Zone
-anlegen. Dafür werden weder Python noch Home Assistant oder Hardware benötigt.
-Alle Testdaten bleiben im Arbeitsspeicher und werden beim Neuladen verworfen.
-Der Quellcode und dessen Python-Werkzeuge sind nur für die Entwicklung gedacht.
+Try the interface without installation:
+Download HeatZone-Pilot-Browser-Test.html separately and open it in a browser.
+Create your own first virtual zone. No Python, HA, hardware, server, or internet
+connection is required. Test data stay in memory and disappear on reload.
+The Python tools in the source archive are for developers only.
 
-In Home Assistant wird ausschließlich der Ordner
-custom_components/heatzone_pilot unter den eigenen config-Ordner kopiert.
-Danach Neustart und Integration hinzufügen. Betriebsart Simulation auswählen.
-Die ausführlichen Schritte stehen im README.md und docs/ENDKUNDENTEST.md
-des Quellcodepakets. Zielstand des Adapters: HA Core 2026.11.3.
+For manual HA installation, copy only custom_components/heatzone_pilot into
+your HA configuration directory. Restart HA and add the integration.
+Choose Simulation for the first test. Full instructions are in README.md
+and docs/ENDKUNDENTEST.md. Tested adapter target: HA Core 2026.11.3.
+HACS installation and updates are described in the README.
 
-Diese Version enthält Simulation, passive Überwachung und aktive Regelung.
-Aktive Regelung steuert Ausgänge, zeitbegrenzte Freigaben, Sollwerte und
-ST1820-Geräteoffsets über die bestehende offizielle Shelly-Verbindung.
-Der vollständige Gerätepfad wurde mit unabhängigen RPC-Gerätesimulatoren geprüft.
-Es wurden keine Hardwaretests durchgeführt; reale Firmware-, Timer- und
-Displayabnahme stehen aus. Der erste eigene Test beginnt in Simulation.
+Modes: simulation, read-only monitoring, and explicitly selected active control.
+Active control uses existing integrations for actuator commands, supported
+device timers, ST1820 setpoints, and device offset synchronization.
+Software tests include independent RPC emulation and isolated real HA Core.
+Short firmware-specific bench tests are documented separately; a full 24-hour
+run, power loss, physical valves, and complete display acceptance remain open.
 
-Der tatsächliche Prüfstand steht in docs/TESTREPORT.md.
-SHA256SUMS.txt enthält die Prüfsummen der ZIP-Dateien.
+Read docs/TESTREPORT.md and docs/HARDWARE-TESTPLAN.md for scope and limitations.
+SHA256SUMS.txt contains the ZIP checksums.
 """
-    (output / "START-HIER.txt").write_text(quickstart, encoding="utf-8")
+    (output / "START-HERE.txt").write_text(quickstart, encoding="utf-8")
 
 
 if __name__ == "__main__":

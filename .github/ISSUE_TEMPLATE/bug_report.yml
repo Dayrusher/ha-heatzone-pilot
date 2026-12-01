@@ -1,44 +1,44 @@
-name: Fehler melden
-description: Reproduzierbares Problem in HeatZone Pilot
+name: Bug report
+description: Report a reproducible problem in HeatZone Pilot
 body:
   - type: input
     id: integration_version
     attributes:
-      label: HeatZone-Pilot-Version
+      label: HeatZone Pilot version
     validations:
       required: true
   - type: input
     id: core_version
     attributes:
-      label: Home-Assistant-Core-Version
+      label: Home Assistant Core version
     validations:
       required: true
   - type: dropdown
     id: mode
     attributes:
-      label: Betriebsart
+      label: Operating mode
       options:
-        - Browser-Test
+        - Standalone browser test
         - Simulation in Home Assistant
-        - Überwachung
-        - Aktive Regelung
+        - Monitoring
+        - Active control
     validations:
       required: true
   - type: textarea
     id: reproduction
     attributes:
-      label: Schritte zum Nachstellen
-      description: Welche Eingaben und Schritte führen zum Fehler?
+      label: Steps to reproduce
+      description: Which inputs and steps reproduce the problem?
     validations:
       required: true
   - type: textarea
     id: behavior
     attributes:
-      label: Erwartetes und tatsächliches Verhalten
+      label: Expected and actual behavior
     validations:
       required: true
   - type: textarea
     id: details
     attributes:
-      label: Weitere Angaben
-      description: Optional Geräte-/Firmwareversion und bereinigter Fehlertext. Keine Zugangsdaten, Tokens, privaten Adressen oder vollständigen unbereinigten HA-Protokolle einfügen.
+      label: Additional details
+      description: Optional device/firmware versions and redacted error messages. Do not include credentials, tokens, private addresses, or complete unredacted HA logs.

@@ -1,48 +1,47 @@
-# Parameter
+# Parameters
 
-Alle Temperaturwerte der Fachlogik sind Celsius. Der HA-Leseadapter wandelt Fahrenheit-Eingänge in Celsius um. Die folgenden Angaben beziehen sich auf die Verwaltungsoberfläche; interne gespeicherte Zeiten sind Sekunden.
+Domain temperatures are Celsius. The HA reading adapter converts Fahrenheit inputs. UI durations below use minutes/hours; stored durations use seconds.
 
-| Parameter | Startwert | Bereich / Bedeutung |
-|---|---:|---|
-| Name | leer | Pflichtfeld, bis 100 Zeichen |
-| Etage / Gruppe | leer | Optionale Gruppierung, bis 100 Zeichen |
-| ST1820 | keine Zuordnung | Native `climate`-Entität aus der offiziellen Shelly-Integration; in Simulation virtuell |
-| Aktor | keine Zuordnung | Geeignete normale HA-`switch`-Entität; in Simulation virtuell |
-| Stellantrieb | NC | NC oder NO pro Zone |
-| Temperaturmodus | manuell | ST1820 plus Offset oder externe Referenzen |
-| Zusätzlicher Offset | 0 °C | −10 bis +10 °C auf den gemeldeten ST1820-Wert |
-| Rückfalloffset | 0 °C | −10 bis +10 °C; 0 bedeutet keine zusätzliche Rückfallkorrektur |
-| Referenzen | keine | Bis 20 gültige Temperaturentitäten; mindestens eine im Referenzmodus |
-| Mindestöffnungszeit | 60 min | 0 bis 1440 min; normale Regelwechsel |
-| Mindestschließzeit | 30 min | 0 bis 1440 min; normale Regelwechsel |
-| Einschaltdifferenz | 0,3 °C | 0,05 bis 5 °C unter Sollwert |
-| Ausschaltdifferenz | 0,2 °C | 0,05 bis 5 °C über Sollwert |
-| Glättungszeit | 10 min | 0 bis 60 min; 0 deaktiviert die Glättung |
-| Maximales Alter externer Meldungen | 30 min | 1 bis 1440 min; an reale Sensor-Meldeintervalle anpassen |
-| Minimaler Sollwert | 5 °C | 5 bis 35 °C, muss kleiner als der Maximalwert sein |
-| Maximaler Sollwert | 30 °C | 5 bis 35 °C |
-| Sollwertschritt | 0,5 °C | 0,1 / 0,5 / 1 °C; reale Geräteschrittweite muss später geprüft werden |
-| Heizfreigabe | 24 h | 10 min bis 24 h, nur bei unterstütztem Geräte-Timer |
-| Erneuerung | 5 min | 30 s bis 60 min, muss kleiner als die halbe Freigabedauer sein |
+| Parameter | Default | Range / meaning |
+| --- | --- | --- |
+| Name | Empty | Required, up to 100 characters |
+| Floor / group | Empty | Optional, up to 100 characters |
+| ST1820 | Unassigned | Native `climate` entity from the official Shelly integration; virtual in simulation |
+| Actuator | Unassigned | Suitable normal HA `switch`; virtual in simulation |
+| Actuator polarity | NC | NC or NO per zone |
+| Temperature mode | Manual | ST1820 plus offset, or external references |
+| Additional manual offset | 0 °C | −10 to +10 °C relative to the saved ST1820 baseline |
+| Fallback offset | 0 °C | −10 to +10 °C; zero adds no fallback correction |
+| References | None | Up to 20 temperature entities; at least one in reference mode |
+| Minimum open time | 60 min | 0–1440 min; normal regulation transitions |
+| Minimum closed time | 30 min | 0–1440 min; normal regulation transitions |
+| Switch-on difference | 0.3 °C | 0.05–5 °C below target |
+| Switch-off difference | 0.2 °C | 0.05–5 °C above target |
+| Smoothing time | 10 min | 0–60 min; zero disables smoothing |
+| Maximum external report age | 30 min | 1–1440 min; match actual reporting intervals |
+| Minimum setpoint | 5 °C | 5–35 °C; lower than maximum |
+| Maximum setpoint | 30 °C | 5–35 °C |
+| Setpoint step | 0.5 °C | 0.1 / 0.5 / 1 °C; verify actual device support |
+| Heating lease | 24 h | 10 min–24 h, only with a supported local timer |
+| Renewal interval | 5 min | 30 s–60 min; less than half the lease duration |
 
-Der Start-Sollwert einer virtuellen Testzone ist 21 °C, begrenzt auf den gewählten Sollwertbereich und gerundet auf die eingestellte Schrittweite. Er ist ein Simulatorwert, keine persönliche Heizvorgabe. Änderungen des Bereichs bleiben auch beim nächsten Regeldurchlauf und nach einem Neustart erhalten. Im Monitoringmodus wird der reale Sollwert vom Wandgerät gelesen; er wird nicht durch einen Schreibbefehl auf die konfigurierten Grenzen verändert.
+A virtual zone starts at 21 °C, constrained and rounded to the selected target range/step. This is a simulator value, not a personal heating preset. Range changes survive later evaluation and restart. Monitoring reads the real wall setpoint without writing configured limits back to the device.
 
-Die Glättungszeit ist eine Zeitkonstante für die Gewichtung neuer Messwerte, keine feste Wartezeit. 0 schaltet die Glättung aus. Bei einer neuen Temperaturquelle und nach Steuerungspause, Sommerbetrieb oder ausgeschalteter Zone wird mit einem frischen Wert begonnen. Die Startwerte für Glättung, Hysterese und 60/30-Minuten-Mindestzeiten bleiben gemeinsam anhand späterer Messkurven abzustimmen.
+Smoothing is a time constant for weighting new readings, not a fixed waiting period. Zero disables it. A new source or recovery from a pause, summer mode, or zone OFF starts with a fresh valid reading. Smoothing, hysteresis, and the experimental 60/30-minute minimum times must be tuned together using actual heating curves.
 
-Manueller Offset und Rückfalloffset beziehen sich auf die gespeicherte ursprüngliche ST1820-Basis. 0 stellt diese Basis wieder her. Aktive Regelung überträgt die Korrektur im unterstützten Gerätebereich (Softwaregrenze ±5 °C Geräteoffset); außerhalb dieses Bereichs bleibt eine gültige Regeltemperatur verwendbar und der Live-Monitor zeigt die Grenze an. Automatische Geräteanpassungen erfolgen höchstens alle 15 Minuten. Bewusste Änderungen des jeweils wirksamen Offsetparameters warten seit 0.3.0b6 nicht auf diese Frist; eine noch ausstehende frische Temperaturmeldung nach der vorherigen Korrektur wird weiterhin abgewartet. Simulation und Überwachung schreiben keinen Geräteoffset.
+Manual/fallback offsets are relative to the original stored ST1820 baseline. Zero restores that baseline. Active control writes the correction within the supported device range (software limit ±5 °C device offset). A larger required correction does not invalidate a valid control temperature; the live monitor reports the display limitation. Automatic corrections use a 15-minute interval and 0.1 °C threshold. From 0.3.0b6, deliberate changes to the applicable offset bypass this interval, but still wait for a fresh report after the previous correction. Simulation and monitoring do not write device offsets.
 
-## Meldungsregeln
+## Notification rules
 
-Jede Regel besitzt Name, Aktivierung, Verzögerung, Zeitbezug, Auslöser und optionale Zonenauswahl. Empfänger und Entwarnung gelten global. Leere Zonenauswahl bedeutet alle Zonen. Null Regeln oder global abgeschaltete Meldungen sind erlaubt. Die Regelung und der Watchdog werden dadurch nicht deaktiviert.
+Each rule has a name, enabled state, delay, time reference, trigger, and optional zone scope. Recipients and recovery messages are global. Empty zone selection means all zones. Zero rules or globally disabled notifications are allowed and do not disable regulation or the watchdog model.
 
-Voreinstellungen: Information nach 15 min, Störung nach 15 min, Erinnerung nach 6 h; Freigabewarnung nach 23 h seit letzter Freigabe und Ablaufmeldung nach 24 h seit letzter Freigabe. Ohne vorherige Freigabe gibt es keine Freigabeablauf-Meldung. Alle Schwellen sind bearbeitbar.
+Defaults: information after 15 min, fault after 15 min, reminder after 6 h; lease warning after 23 h and expiry notice after 24 h since the last lease. No previous lease means no lease-expiry notice. All thresholds are editable.
 
-## Anzeige und technische Grenzen
+## Interpretation and limits
 
-- `ST1820-Messwert` ist ein Geräte-Meldewert, kein zugesicherter Rohwert ohne geräteeigene Kalibrierung.
-- `Ventil offen/geschlossen` wird aus dem Relaiszustand und NC/NO abgeleitet. Eine physische Positionsrückmeldung wird nicht verwendet.
-- `Öffnungsdauer` und `Öffnungszyklen` werden in 0.2.1 nur im Simulator berechnet; reale Monitoringdaten werden nicht als geprüfte Laufzeitmessung ausgegeben.
-- Elektrische Leistung der Antriebe ist keine abgegebene Heizenergie. Falls eine Leistungsentität zum ausgewählten Shelly-Gerät vorhanden ist, wird sie in Watt angezeigt; ohne Messung bleibt die Anzeige leer. Eine automatische Leistungsdiagnose ist in 0.2.1 noch nicht enthalten.
-- Aktive Regelung enthält den Geräteoffset-/Displayabgleich. Ein eigener gespeicherter Basisoffset verhindert erneute Addition. Updates höchstens alle 15 Minuten, Mindeständerung 0,1 °C und Softwarebereich ±5 °C; erforderliche größere Korrekturen machen die Regeltemperatur nicht ungültig. Tatsächliches Display- und Firmwareverhalten ist später am Gerät zu prüfen.
-
-Ab 0.3.0b2 ist keine Leistungsmessung und kein bestimmtes Aktormodell erforderlich. Shelly 1 Gen4 über die offizielle Shelly-Integration nutzt den lokalen Timer. Allgemeine HA-Schalter ohne unterstützten Geräte-Timer haben keine von HeatZone Pilot eingerichtete Abschaltung bei HA-Ausfall; Timerfelder werden für diese Aktoren nicht angeboten.
+- The ST1820 reading is a device-reported value, not a guaranteed uncalibrated raw measurement.
+- Valve open/closed is derived from relay state and NC/NO, with no physical position feedback.
+- Since 0.3.0b4, real open-duration/cycle totals use confirmed observations. They are estimates and do not backfill outages. See [entities and history](ENTITIES-AND-HISTORY.md).
+- Electrical actuator power is not delivered heating energy. An unambiguous supported power sensor is displayed in watts; otherwise the field is empty. There is no automatic power-based fault diagnosis.
+- Supported Shelly RPC outputs use local timers. Generic switches do not receive a HeatZone Pilot device-side shutdown timer; their unsupported timer fields are hidden.
+- Persistent Shelly timers restart with a full interval after software reboot, rather than retaining the original remaining duration. See [device protocol](DEVICE-PROTOCOL.md).

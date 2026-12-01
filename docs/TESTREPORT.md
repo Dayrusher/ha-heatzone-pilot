@@ -1,87 +1,62 @@
-# Prüfprotokoll — HeatZone Pilot 0.3.0b6
+# Test report — HeatZone Pilot 0.3.0b6
 
-Stand: 01.12.2026. Ergebnis: aktiver Steuerungs- und Geräteprotokollpfad mit emulierten Geräten geprüft; kurze reale Timer-/Neustarttests am Gen4 sowie KVS-Prüfung am ST1820 vom 30.11.2026 nach ausdrücklicher Freigabe. Die damaligen Teständerungen wurden zurückgesetzt. Die Offsetverzögerung am 01.12. wurde nur lesend bestätigt. Keine Installation dieser Version auf dem persönlichen Home Assistant und keine vollständige Hardwareabnahme.
+Status: 1 December 2026. The active protocol path is implemented and tested with independent device emulation. Authorized short Gen4 timer/reboot and ST1820 KVS tests took place on 30 November; settings were restored afterward. The 1 December offset-delay investigation was read only. Version 0.3.0b6 was not installed automatically into the user's HA. Full hardware acceptance is not claimed.
 
-## Automatisierte Prüfungen
+## Automated results
 
-Neu in 0.3.0b6: Vier zusätzliche Geräteprotokolltests prüfen wiederholte manuelle Änderungen −5 → +5 → 0 innerhalb weniger Sekunden, Abwarten alter Temperaturberichte ohne doppelte Korrektur, Celsius/Fahrenheit mit unveränderter ursprünglicher Basis und Rückfalloffsetänderungen ohne Aufheben der automatischen Begrenzung durch Umbenennen. Ein zusätzlicher HA-Manager-Test durchläuft denselben `save_zone`-Befehl wie die Bedienoberfläche mit emuliertem Gerät. Die Tests für den schnellen Wechsel scheiterten vor der Korrektur reproduzierbar an der 15-Minuten-Frist.
-
-Neu in 0.3.0b5: Die Emulation bildet den beobachteten Software-Neustart mit erhaltenem Relaiszustand und verlorenem Einmal-Timer nach. Tests prüfen die selbstständige NC-/NO-Rückstellung durch einen neu beginnenden persistenten Timer, unveränderte Konfiguration ohne erneutes Schreiben, Änderung der Freigabedauer, Abbruch ohne späteres Wiederöffnen, Firmware-Ablehnung gepunkteter KVS-Schlüssel, Übernahme einer älteren Basis ohne Verwendung bereits korrigierter Werte und beschädigte Anker ohne Überschreiben. Der HA-Vertrag prüft zusätzlich zulässige eigene KVS-Schlüssel und ausschließlich lesenden Altzugriff; der Mehrkanaltest bestätigt die Timerkonfiguration am ausgewählten Kanal.
-
-Neu in 0.3.0b4 geprüft: fünf zusätzliche native Entitäten, gültiger Referenzrückfall ohne Problemstatus, unbekannter Ventilzustand bei fehlender Rückmeldung, Temperaturdifferenz als HA-Delta, reale Zähler für NC/NO, fehlgeschlagene Befehle ohne Phantomzyklen und gespeicherte Summen ohne restaurierten Ausgang. Hinzu kommen Zeiträume, Kalendergrenzen, Datenlücken, Einheitenumrechnung, Kurvenreduktion, Wertebox und Schutz vor verspäteten Antworten einer zuvor gewählten Zone. Der echte Core-Systemtest verwendet jetzt zusätzlich History/Recorder mit eigener SQLite-Datei und prüft die authentifizierte komprimierte Verlaufsantwort. Die Browserprüfung des lokalen Simulators bestätigt Zeitraumwahl und sichtbare Wertebox.
-
-| Prüfung | Umgebung | Ergebnis |
+| Check | Environment | Result |
 | --- | --- | --- |
-| Fachlogik, Ausfall-/Grenzfälle, Simulator, Geräteprotokoll und Paketierung | Python 3.12.14, unittest | 133 bestanden |
-| Isolierte HA-Adapter-Vertragstests | Python 3.14.2, HA Core 2026.11.3, unittest | 44 bestanden |
-| Frontendmodell, Texte, aktive/passive Bedienrechte und Basis-Rendering | Node, node:test | 25 bestanden |
-| Echter Core, installiertes ZIP, HTTP-/WebSocket-/Entitätslebenszyklus | Python 3.14.2, HA Core 2026.11.3, Windows, Loopback | Erstinstallation und separater Neustart bestanden |
-| Python-Lint und Format | Ruff 0.17.6 | bestanden |
-| JavaScript-/CSS-Format | Prettier 3.7.4 | bestanden |
-| Python-Syntax | compileall | bestanden |
+| Domain logic, failures/boundaries, simulator, protocol, packaging | Python 3.12.14, unittest | 133 passed |
+| Isolated HA adapter contracts | Python 3.14.2, HA Core 2026.11.3 | 44 passed |
+| Frontend, history, browser simulator | Node, node:test | 25 passed |
+| Installed ZIP, real HTTP/WebSocket/Recorder/entity lifecycle | Isolated HA Core 2026.11.3 and frontend 20261028.8, loopback | Initial startup and separate-process restart passed |
+| Python lint/format | Ruff 0.17.6 | Passed |
+| JavaScript/CSS format | Prettier 3.7.4 | Passed |
+| Python syntax | compileall | Passed |
 
-Insgesamt 202 Einzeltests und zwei zusätzliche Core-Systemabläufe bestanden. Der aktive Pfad ist kein bloßer deaktivierter Platzhalter mehr: derselbe ActiveRunner und derselbe ShellyProtocol werden vom HA-Manager verwendet und von den Tests über eine unabhängige RPC-Geräteemulation ausgeführt.
+Total: **202 individual tests plus two Core system scenarios**. The production manager uses the same ActiveRunner/ShellyProtocol exercised by emulated-device tests. Published commit results, including HACS and Hassfest, are available in [GitHub Actions](https://github.com/Dayrusher/ha-heatzone-pilot/actions).
 
-## Geprüfte Geräteabläufe
+## Device protocol coverage
 
-Seit 0.3.0b3: verzögerte Sollwert-Bestätigung ohne Echo, frischer Wandwert vor dem Schreiben, fehlende Bestätigung mit anhaltender Fehleranzeige, Übernahme abweichender Wandwerte und Abbruch ohne Nachholen nach Verbindungsverlust. Die HA-Tests prüfen beide Richtungen über dieselbe native Climate-Entität, die separat sichtbare Anforderung, den Fristbeginn bei altem regulärem Prüflauf, sofortige Fehlerveröffentlichung, Ereignisbündelung und Abbau des Zusatz-Timers. Eine weitere Prüfung verwendet den echten HA-Timer und bestätigt ohne regulären 30-Sekunden-Prüflauf.
+41 Python tests cover protocol and active execution. Independent emulation implements relay states, timers, device time, delayed temperature/setpoint reports, configuration, and KVS without importing HA or the controller.
 
-41 der Python-Tests prüfen das Geräteprotokoll und aktive Ausführung. Die Emulation implementiert eigene Ausgangszustände, Timer, Gerätezeit, verzögerte Temperaturberichte, Wand-Sollwerte, Konfiguration und KVS. Sie importiert weder Controller noch Home Assistant.
+- NC/NO output polarity, local expiry, same-state renewal without additional transitions, closing/cancellation, missing timers, malformed status, missing time, unconfirmed configuration, and failed commands without optimistic leases/counters.
+- Summer/OFF overriding normal minimum times; loss of valid temperatures stopping renewal; valid ST1820 reference fallback remaining informational; independent zones despite failures.
+- Original offset baseline, no repeated addition after reports/restart/entry recreation, Fahrenheit differences with Celsius virtual numbers, stale report handling, write/range limits, and valid measurements surviving missing display metadata.
+- Setpoint read-before-write, delayed matching confirmation, physical edits winning conflicts, missing confirmation remaining visible, offline cancellation, no replay/echo, and bounded failure retries.
+- Real open-duration/cycle statistics from confirmed observations, persistence of totals only, and no outage backfill or phantom cycles.
 
-- NC und NO: korrekter Relaiszustand, lokale Freigabe und selbstständiger modellierter Ablauf ohne weiteren Controlleraufruf.
-- Verlängerung desselben Ausgangszustands ohne zusätzlichen Relaiswechsel; Schließen und bestätigtes Löschen eines Flip-back-Timers.
-- Fehlender Timer, fehlerhafter Status, fehlende Uhrzeit und nicht bestätigte Start-/Eingangskonfiguration: keine bestätigte Öffnung. Bei fehlgeschlagener Öffnung wird soweit möglich ein Schließbefehl versucht.
-- Wiederholte Fehler behalten ihre Störungsdauer. Begrenzte Wiederholungen verhindern ständiges Pulsen; keine falschen Entwarnungen.
-- Ausfall einer Zone blockiert eine unabhängige gesunde Zone nicht.
-- Sommerbetrieb schließt vor Ablauf der normalen Mindestöffnungszeit. Ein nicht erreichbarer Ausgang wird nicht fälschlich als erfolgreich geschlossen veröffentlicht; vor der ersten Rückmeldung ist sein Zustand unbekannt.
-- Gültiger ST1820-Rückfall bleibt Information und verlängert die Freigabe. Ohne gültige Temperatur keine Verlängerung.
-- Sollwerte nach Anforderung und Rückmeldung, neuere Wandänderung und keine vorgemerkte Offline-Anforderung.
-- Geräteoffset relativ zur gespeicherten Basis, keine erneute Addition nach nächster Messung, HA-Neustart oder erneut angelegtem Eintrag.
-- Vorhandener Geräteoffset wird beim Referenzabgleich herausgerechnet; Fahrenheit-Offsets verwenden eine Temperaturdifferenz.
-- Noch alte Temperaturberichte nach bestätigter Offsetänderung werden nicht mit dem neuen Offset fehlinterpretiert.
-- Displaykorrektur wird in Bereich und Häufigkeit begrenzt. Ein Metadatenfehler oder ein nicht darstellbarer Offset macht eine ansonsten gültige ST1820-/Referenztemperatur nicht automatisch ungültig.
-- Simulation und Monitoring können durch restaurierte Zonendaten nicht in aktive Regelung wechseln.
+Version 0.3.0b5 added software-reboot reproduction: relay retained while the one-shot timer disappears, followed by NC/NO recovery with a new persistent timer interval. Tests also cover unchanged configuration avoiding repeated writes, duration changes, no reopening after cancellation, dotted-key rejection, baseline migration, damaged anchors without overwrite, owned KVS restrictions, and selected-channel timer configuration.
 
-## Home-Assistant-Vertragstests
+Version 0.3.0b6 added four protocol tests for rapid −5 → +5 → 0 manual edits, pending old reports without double correction, Celsius/Fahrenheit with an unchanged original baseline, and fallback changes while renaming cannot bypass automatic limits. A HA manager test exercises the same `save_zone` command as the UI. Rapid-change tests reproduced the 15-minute failure before the correction.
 
-Die 42 HA-Tests verwenden echte Klassen aus HA Core für Config-Flow, Entitäten, Store und WebSocket-Anbindung. Sie prüfen unter anderem Administratorpflicht, Validierung, Lebenszyklus, fehlerhaften Panelstart, Asset-Registrierung, passiven Modus und echte Store-Dateirundläufe ohne restaurierte offene Ausgänge oder Leases. Der zusätzliche Test beendet den Manager während eines laufenden Vorgangs und prüft, dass auch danach eingereihte Benachrichtigungsaufgaben zuverlässig beendet werden.
+## HA adapter contracts
 
-Neu geprüft sind außerdem: leere aktive Einrichtung ohne einen Geräteaufruf; Wiederverwendung der bestehenden offiziellen Shelly-Verbindung; Sperre von Schreibzugriffen im passiven Transport; Ablehnung fremder RPC-Methoden und nicht verfügbarer Entitäten. Ein HA-Manager-Vertragstest führt aktive Sollwertänderung und Sommerbetrieb gegen die RPC-Emulation aus.
+The 44 adapter tests use real Core classes for configuration flow, entities, storage, and WebSockets. External I/O/registries are isolated at their boundaries. Coverage includes admin requirements, stale revision rejection, validation, lifecycle/startup failure cleanup, asset registration, passive write locks, real Store round trips, no restored open output/deadline, and cleanup of tasks queued during an in-flight shutdown.
 
-Grenzen dieser isolierten Vertragstests: kein laufender HA-Server, keine echte Shelly-Geräteverbindung. Registrierung und externe I/O-Grenzen werden ersetzt. Unter Windows wird ausschließlich ein beim Import eines fremden HA-OAuth-Hilfsmoduls benötigter Bluetooth-Datentyp ersetzt; die Integration verwendet kein Bluetooth. Die native Transportbrücke bezieht sich auf die interne Shelly-Laufzeitstruktur von Core 2026.11.3.
+They also check empty active setup without device calls, reuse of the official Shelly connection, rejection of foreign RPC/keys/unavailable entities, generic HA switches with delayed state feedback, local-timeout disclosure, correct Shelly channel binding, and command recovery. Setpoint tests include real HA timer scheduling without waiting for the normal 30-second tick.
 
-## Zusätzlicher Systemtest mit echtem Core
+These are not a running HA server or real Shelly connection. On Windows, one unrelated Bluetooth type required by an HA OAuth helper import is substituted; the integration does not use Bluetooth. The native connection bridge targets Core 2026.11.3 internals.
 
-`tests_system/run_ha_system.py` startet HA Core 2026.11.3 und das zugehörige Frontend 20261028.8 programmgesteuert unter Windows. Die Testinstanz hat einen eigenen Konfigurationsordner und bindet ausschließlich an Loopback. Die Integration wird aus dem Integrations-ZIP installiert; ihr tatsächlicher Importpfad wird geprüft. Es gibt keine Verbindung zum persönlichen HA oder zu Geräten.
+## Isolated real-Core scenarios
 
-- Erster Prozess: echte HTTP-Konfigurationsstrecke, leere Ersteinrichtung, Zone speichern, native Klimaentität erzeugen, virtuelle Heizanforderung, Sollwert per Klima-Service, veralteten WebSocket-Befehl ablehnen, Nichtadministrator ablehnen, gebündeltes Panel-Asset ausliefern und AUS setzen.
-- Zweiter frischer Prozess: gespeicherten Eintrag automatisch laden, Sollwert und AUS wiederherstellen, keine alte Freigabe restaurieren, Zone umbenennen, den Integrationseintrag über HTTP neuladen, keine doppelten Klimaentitäten, Zone samt nativen Entitäten löschen.
-- Beide Prozesse: Core beenden, Zeitgeber/Zustandsabonnements abmelden und weitere Befehle ablehnen. Unerwartete Hintergrundfehler lassen den Test scheitern; die absichtlich geprüfte Zugriffsverweigerung ist als erwarteter Fehler begrenzt ausgenommen.
+`tests_system/run_ha_system.py` installs the integration ZIP into a dedicated test configuration and verifies its actual import path. The server binds to loopback only; no personal HA or device connection is used.
 
-Dabei wurde der veraltete Geräteverwaltungsaufruf gefunden und durch die auf den Integrationseintrag begrenzte aktuelle Suche ersetzt. Ein eigener HA-Stopp-Listener ergänzt den Entladepfad.
+1. Initial process: real HTTP config flow and empty setup; zone/native entity creation; climate setpoint/OFF; new binary/numeric entities and translations; real SQLite Recorder returning compressed authenticated WebSocket history; stale editor and non-admin rejection; packaged panel serving.
+2. Fresh restart process: automatic stored entry reload; target/OFF preserved without an old lease/output; device rename; actual HTTP entry reload without duplicate entities; zone and native entity deletion.
 
-Grenzen: Shelly, Bluetooth und Hardwareerkennung werden im minimalen Core-Test ausdrücklich nicht gestartet und an der Abhängigkeitsgrenze ersetzt. Der Systemtest prüft den Simulationsmodus mit echten Core-Subsystemen, keinen vollständigen nativen Shelly-Stack. Unbeteiligte Standardintegrationen sind ausgelassen. Windows erfordert den beschriebenen Bluetooth-Importersatz; dies ist kein Test einer unterstützten produktiven Windows-HA-Installation. Die GitHub-Workflows führen diese Prüfungen zusätzlich unter Linux aus. Der tatsächliche Stand jedes Commits ist unter https://github.com/Dayrusher/ha-heatzone-pilot/actions sichtbar; lokale Ergebnisse ersetzen keinen erfolgreichen GitHub-Lauf.
+Both stop Core, cancel listeners/timers, reject later commands, and fail on unexpected background errors. Deliberate authorization-denial logs are narrowly expected. The Shelly stack, Bluetooth, and external discovery are not started; this tests simulation with real Core subsystems, not a complete native Shelly stack. GitHub also runs the scenarios on Linux. The Windows launcher is not a production support claim.
 
-## Mehrtägiger Test und Coverage
+## Long-run simulation, frontend, and coverage
 
-Der reproduzierbare Test `python tools/run_scenarios.py --output testlauf.json` verarbeitet sieben virtuelle Zonen über sieben simulierte Tage in Minutenschritten: 70.567 Zonenbewertungen, NC/NO, Referenz- und ST1820-Betrieb, veraltete Meldungen, Temperatur-/Aktorausfälle, 30 Stunden Steuerungspause, Sommerbetrieb, deaktivierte Zone und ein Neustart. Die geprüften Invarianten bestanden. Dieser lange Test betrifft die Fachlogik; er ist kein siebentägiger Hardwarelauf und kein validiertes thermisches Gebäudemodell.
+`python tools/run_scenarios.py --output scenarios.json` processes seven zones over seven virtual days in minute steps: 70,567 zone evaluations covering NC/NO, reference/ST1820 modes, stale data, outages, a 30-hour controller pause, summer mode, disabled zones, and restart. Checked invariants passed. This is not a seven-day hardware run or validated thermal building model.
 
-Coverage 7.18.0 misst 93 % Anweisungsabdeckung über core.py, engine.py, notifications.py, synchronization.py, hardware.py, active.py und statistics.py zusammen (986 Anweisungen). Diese Zahl gilt ausschließlich für diese HA-unabhängigen Module. Die HA-Adapter und das Frontend sind darin nicht enthalten.
+Coverage 7.18.0 measured **93% statement coverage over 986 statements** across `core.py`, `engine.py`, `notifications.py`, `synchronization.py`, `hardware.py`, `active.py`, and `statistics.py`. HA adapters and frontend are excluded from that percentage.
 
-## Oberfläche
+Frontend tests cover English/German text, active/passive permissions, HTML escaping, missing values, periods/calendar boundaries, gaps/unit conversion, reduction, hover/touch/keyboard tooltips, and rejecting stale history responses. Seven browser differential traces compare 331 command checkpoints with Python. The standalone file is tested with a DOM stand-in and no network/module loader. The user completed its interactive test and accepted the six-pixel heating indicator. A local browser check additionally confirmed the history period selector and tooltip; a full mobile visual audit is not claimed.
 
-Der Projektbetreiber hat den eigenständigen Browser-Bedientest abgeschlossen und die Oberfläche einschließlich der 6-Pixel-Heizt-Markierung bestätigt. Das ist kein persönlicher HA-Einrichtungs- oder Hardwaretest.
+## Physical evidence and remaining limits
 
-Fünf zusätzliche Node-Tests prüfen die eigenständige Datei, den kompletten Assistenten mit DOM-Ersatz, Rückfall, Timer und sieben Vergleichsabläufe mit 331 Befehlsprüfpunkten gegen den Python-Simulator. Vier zusätzliche Python-Tests prüfen Release-Identität, Versionsänderung, Tag-/Repository-Verwechslung und die Grenze zwischen öffentlichen Dateien und internen Arbeitsnotizen.
+See the [hardware test plan](HARDWARE-TESTPLAN.md) for precise firmware-specific observations. Short Gen4 2.2.0 timers, renewal/cancel, and persistent software-reboot recovery for NC/NO relay logic passed without a thermal actuator. ST1820 2.1.0-xc KVS read/write was checked. The user confirmed setup, switching, and basic bidirectional setpoints.
 
-Für die erste Oberfläche 0.1.0 wurden Assistent, Referenzrückfall, Heizanforderung, modellierter Lease-Ablauf und Meldungseditor sowie helles/dunkles Desktop-Farbschema im Browser geprüft. Die aktuelle Version wurde zusätzlich über Node-Vertragstests auf korrekte aktive/passive Bedienrechte, Kennzeichnung und übersetzte Meldungen geprüft. Die erneute visuelle Browserprüfung wurde von der Windows-Browsersteuerung mit „browser URL policy enforcement is not yet supported for the current Windows browser“ abgebrochen. Deshalb werden weder eine aktuelle vollständige Desktopprüfung noch ein mobiler Sichttest als bestanden behauptet. Die im Chat gezeigte Beispielansicht war eine Vorschau mit synthetischen Werten.
-
-## Noch separat offen
-
-Reale Beobachtungen und weiterhin offene Fälle stehen in [HARDWARE-TESTPLAN.md](HARDWARE-TESTPLAN.md). Bestanden sind kurze Timerabläufe, Erneuerung ohne zusätzlichen Einschaltvorgang, Cancel und Software-Neustart mit persistentem Timer für NC-/NO-Relaislogik am Gen4 2.2.0 sowie KVS-Lesen/Schreiben am ST1820 2.1.0-xc. Vollständige 24 Stunden, Spannungsverlust, OTA-Neustart, Verdrahtung, mechanische Ventilstellung, Displaykorrektur und Regelung eines realen Heizkreises bleiben offen. Der Benutzer hat Installation, Schalten und bidirektionale Sollwertsynchronisation bereits bestätigt. Die 60/30-Minuten-Versuchswerte, Hysterese und Glättung sind noch nicht anhand realer Heizkurven abgestimmt.
-
-Diese offenen Geräteprüfungen beschreiben die Grenzen der Softwareprüfung. Sie wurden nicht als Grund verwendet, den aktiven Steuerungscode unvollständig zu lassen.
-
-## Aktoren ohne Modellfilter
-
-Acht weitere HA-Vertragstests prüfen Gen4-/herstellerunabhängige Auswahl, Ausschluss eigener und Konfigurationsschalter, bestätigtes NC-/NO-Schalten über HA-Aktionen mit verzögerter Rückmeldung, Fehler ohne Zustandsbestätigung, passive Schreibsperre, unbekannten Zustand, den ausgewählten Shelly-Kanal mit lokalem Timer und den vollständigen allgemeinen Runner ohne erfundene Freigabe sowie Erholung nach einer erst verspätet bestätigten HA-Schaltaktion. Ein zusätzlicher Fachlogiktest prüft fehlende lokale Abschaltung; ein Frontendtest prüft sichtbaren Hinweis und ausgeblendete Timerfelder. Die HA-Aktorschicht ist von der ausschließlich HA-unabhängigen Coverage-Messung ausgenommen. Keine echten Geräte wurden geschaltet.
+A full 24-hour run, power interruption, OTA reboot, wiring/mechanical position, complete display correction, and regulation of an actual heating circuit remain open. The 0.3.0b6 fix still needs its physical display round trip. Hysteresis, smoothing, and experimental minimum times are not yet tuned from real heating curves. Software results do not replace these acceptance checks.

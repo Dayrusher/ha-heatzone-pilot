@@ -1,15 +1,15 @@
-name: Verbesserung vorschlagen
-description: Vorschlag zu Bedienung oder Funktion
+name: Feature request
+description: Suggest an improvement to usability or functionality
 body:
   - type: textarea
     id: problem
     attributes:
-      label: Was möchtest du erreichen?
+      label: What would you like to achieve?
     validations:
       required: true
   - type: textarea
     id: suggestion
     attributes:
-      label: Dein Vorschlag
+      label: Your suggestion
     validations:
       required: true

@@ -1,59 +1,54 @@
-# Hardwareprüfungen und verbleibende Abnahme
+# Hardware checks and remaining acceptance tests
 
-Stand 30.11.2026: Nach ausdrücklicher Freigabe wurde ein Shelly 1 Gen4 ohne angeschlossenen Stellantrieb kurz geprüft. Die nachstehenden Beobachtungen gelten nur für diesen Prüfstand. Ein bestandener Software- oder Kurztest ist keine vollständige Gerätefreigabe.
+Status: 1 December 2026. Short bench tests were authorized on 30 November using a Shelly 1 Gen4 **without an attached thermal actuator**. These observations apply to that setup, not every installation. Software and short-duration passes are not full hardware acceptance. Simulation remains the default; active control requires explicit selection.
 
-Aktive Regelung ist eine ausdrücklich wählbare Betriebsart, Simulation bleibt die Vorauswahl. Andere Geräte, vollständige Heizkreise und die nachstehend offenen Fälle benötigen weiterhin eine separate Abnahme.
+## Observed bench results
 
-## Beobachteter Prüfstand am 30.11.2026
+- The user confirmed Gen4 switching and bidirectional ST1820/HeatZone Pilot setpoint synchronization.
+- Gen4 firmware 2.2.0: a 20-second one-shot timer switched OFF autonomously. Same-state renewal moved the deadline without incrementing the switch-on count. Closing canceled the timer without later reopening.
+- Fault found: software reboot during `toggle_after` retained the relay output but lost the timer, despite `initial_state: off`. This is not a power-loss result.
+- Correction introduced in 0.3.0b5: persistent NC `auto_off` (30 s) and NO relay-logic `auto_on` (20 s) restarted after software reboot and autonomously returned to the closed relay state. Only read requests occurred before expiry; no HA switching commands were sent. NO was tested as inverted electrical relay logic without a physical NO actuator.
+- Renewal with the persistent timer enabled did not add a switch-on count. Closing removed the one-shot timer. This is not an oscilloscope measurement of electrical impulses.
+- `auto_off_delay: 86400` was accepted and read back with the auto-timer disabled, then restored. This verifies parameter acceptance, not an uninterrupted 24-hour run.
+- The persistent timer starts a new full interval after every software reboot. The previous remaining time is not retained; repeated reboots can restart the interval repeatedly.
+- ST1820 2.1.0-xc rejected the dotted KVS key with error -103. The new key without dots was written and read back successfully, then the test entry was removed. Device offset stayed at 0 °C. This was not a full offset/display test.
+- Existing controllers were temporarily paused for timer isolation, then restored. Device configuration and output were restored; no new integration version was installed into the user's HA during these checks.
+- On 1 December, the user reported a successful first manual −5 °C correction followed by blocked edits within 15 minutes. Read-only inspection confirmed `offset_rate_limited`. Version 0.3.0b6 fixes the software behavior; its full physical display round trip remains a user test.
 
-- Benutzer bestätigt: Shelly 1 Gen4 schaltet; Solltemperatur zwischen ST1820 und HeatZone Pilot wird in beide Richtungen synchronisiert.
-- Gen4 Firmware 2.2.0: Einmal-Timer mit 20 Sekunden schaltet selbstständig aus. Verlängern desselben eingeschalteten Zustands verschiebt die Frist; der Einschaltzähler bleibt unverändert. Schließen entfernt den Timer und öffnet später nicht wieder.
-- Gefundener Fehler: Software-Neustart während `toggle_after` erhält den Relaiszustand, verliert aber den Timer, trotz `initial_state: off`. Das sagt nichts über Stromverlust aus.
-- Lösung für 0.3.0b5 real geprüft: Persistentes `auto_off` mit 30 Sekunden startet nach Software-Neustart neu und schaltet den NC-Relaiszustand aus. Persistentes `auto_on` mit 20 Sekunden stellt die NO-Relaislogik selbstständig auf EIN zurück. Es erfolgten nach dem Neustart nur Leseabfragen bis zum Ablauf, keine HA-Schaltbefehle. NO wurde elektrisch als umgekehrte Relaislogik ohne Stellantrieb geprüft.
-- Auch mit aktiviertem persistentem Timer: Erneuerung ohne zusätzlichen Einschaltvorgang und Schließen mit gelöschtem Einmal-Timer bestätigt. Dies ist keine elektrische Impulsmessung mit Oszilloskop.
-- Der Gen4 akzeptiert `auto_off_delay: 86400` und liefert diesen Wert zurück. Der Auto-Timer blieb bei dieser Parameterprüfung deaktiviert; anschließend wurde der ursprüngliche Wert wiederhergestellt. Das bestätigt die Annahme der 24-Stunden-Einstellung, keinen vollständigen 24-Stunden-Lauf.
-- Die volle Frist beginnt nach jedem Software-Neustart erneut. Die alte Restzeit bleibt nicht erhalten. Wiederholte Neustarts können die Frist erneut verlängern.
-- ST1820 Firmware 2.1.0-xc: Gepunkteter KVS-Schlüssel wird mit Fehler -103 abgelehnt. Neuer Schlüssel ohne Punkte erfolgreich geschrieben und zurückgelesen. Der Testeintrag wurde anschließend wieder entfernt; Geräteoffset unverändert bei 0 °C. Kein vollständiger Offset-/Displaytest.
-- Vorhandene Steuerungen wurden für die Timerprüfung temporär pausiert und anschließend wieder aktiviert. Gerätekonfiguration und Ausgang wurden auf den vorherigen Zustand zurückgestellt. Es wurde keine neue Integrationsversion installiert.
+Still separate: full 24-hour operation, power loss, OTA reboot, mechanical position, complete display correction, multiple channels, and other firmware.
 
-Nicht dadurch geprüft: voller 24-Stunden-Lauf, Netz-/Spannungsverlust, OTA-Neustart, mechanische Ventilstellung, komplette Displaykorrektur, Mehrkanalgeräte oder andere Firmware.
+## ST1820 checklist
 
-## ST1820
+- Verify model, firmware, entities, target limits, and step size.
+- Change targets at the wall and in HA; test simultaneous edits, rounding, delays, and lost confirmations.
+- Disconnect/reconnect: adopt the current wall target without replaying offline commands.
+- Check device/HA restart and whether reported temperature already includes device calibration.
+- Check offset range, step, persistence, acknowledgment, fresh temperature reports, and physical display.
+- Exercise repeated manual edits (−5 → +5 → 0) and return to the stored original baseline.
+- Verify that automatic reference correction cannot accumulate its own offset.
+- The wall thermostat's internal relay/heating icon can differ from the actual HeatZone Pilot actuator. A firmware-supported independent relay-disable mode has not been confirmed.
 
-- Tatsächliche Modellkennung, Firmware, verfügbare Entitäten, Sollwertgrenzen und Schrittweite feststellen.
-- Sollwert am Gerät ändern und Übernahme nach HA prüfen; anschließend in Gegenrichtung.
-- Gleichzeitige Änderungen, verzögerte Rückmeldungen, Rundung und verlorene Bestätigungen prüfen.
-- Verbindung trennen und wiederherstellen: Wandwert übernehmen, keine alten Offline-Schreibbefehle ausführen.
-- Verhalten nach Gerätestart und HA-Neustart prüfen.
-- Prüfen, ob der gemeldete Istwert den Geräte-Offset bereits enthält.
-- Lokales Lesen und Schreiben des dokumentierten `temp_offset`, Wertebereich, Schrittweite, Persistenz, eventuellen Neustartbedarf und Displaywirkung feststellen.
-- Automatische Korrektur nur so entwickeln, dass sie sich nicht selbst aufaddiert. Grenzen und Schreibhäufigkeit festlegen.
-- Eigenes Wandthermostat-Heizsymbol kann vom tatsächlichen HZP-Aktorstatus abweichen, da sein internes Relais unbeschaltet bleibt.
+## Supported Shelly RPC outputs
 
-## Unterstützte Shelly-RPC-Ausgänge — pro Installation prüfen
+- Verify firmware, selected channel, and isolation from other channels.
+- Use short timers first, then test the full supported 24-hour duration.
+- Renew repeatedly without an intermediate relay cycle and check actual timer feedback.
+- Interrupt HA and network separately; verify autonomous return without further HA commands.
+- Test software reboot, power interruption, and firmware-update reboot separately.
+- Treat NC/NO separately; NO cannot remain closed without power.
+- Identify competing cloud control, automations, physical input, and manual commands.
+- Summer mode and zone OFF must establish and confirm the closed output state immediately.
 
-- Exakte Firmware und Kanalzuordnung prüfen; ausschließen, dass ein anderer Kanal gewählt wurde.
-- Zeitbegrenzten Schaltbefehl zunächst mit kurzer Testdauer prüfen, danach maximale 24-Stunden-Dauer testen.
-- Timer mehrfach verlängern, ohne das Relais kurz aus- und einzuschalten; tatsächliche Timer-Rückmeldung prüfen.
-- Nach letzter Freigabe HA und Netzwerk separat unterbrechen; lokale Abschaltung ohne weiteren HA-Befehl nachweisen.
-- Sicheren Startzustand und Timerverhalten bei Spannungsverlust, Neustart und Firmware-Neustart prüfen.
-- NC und NO separat behandeln. Für NO ist Schließen unter Spannung EIN; bei Stromausfall bleibt NO mechanisch geöffnet.
-- Konkurrenz durch Shelly-Cloud, andere Automationen, physische Eingänge oder manuelle Schaltbefehle erkennen und behandeln. Ein anderer Schreiber darf keine Freigabe unbemerkt umgehen.
-- Sommerbetrieb und ausgeschaltete Zonen müssen den tatsächlichen sicheren Ausgangszustand herstellen und bestätigen.
+## Generic HA switches and complete installation
 
-## End-to-End
+- Check state feedback, unknown/unavailable behavior, OFF/summer mode, delayed commands, and recovery. A missing local timeout must remain clearly disclosed; no autonomous shutdown may be claimed.
+- Check one real heating circuit before multiple independent zones. Power metering is optional.
+- Lose every reference: use valid ST1820 plus fallback offset, information only, and normal supported lease renewal.
+- Lose ST1820 too: temperature alarm and no renewal.
+- Test actual notification recipients and delivery failures.
+- Observe heating curves for several days before tuning hysteresis, smoothing, and the experimental 60/30-minute values.
+- Separate heat-source control remains independent; HeatZone Pilot does not control the boiler/heat pump.
 
-- Ein realer Kreis, danach mehrere Zonen unabhängig testen.
-- Alle Referenzen ausfallen lassen: Rückfall auf gültigen ST1820 plus eingestellten Rückfalloffset, Information und normale Freigabeverlängerung.
-- Auch ST1820 ausfallen lassen: Temperatur-Alarm und keine weitere Freigabe.
-- Echte Benachrichtigungsziele und Fehler bei deren Zustellung prüfen.
-- Temperaturkurven über mehrere Tage beobachten, dann Hysterese, Glättung und die vereinbarten 60/30-Minuten-Startwerte beurteilen.
-- Vaillant-Regelung bleibt unabhängig; HeatZone Pilot steuert sie nicht.
+## Example actuator specification
 
-## Installationsdaten
-
-Die im Chat gezeigten Antriebe sind 230 V AC, NC, 1 W, maximal 550 mA Einschaltstrom, 4 mm Stellweg. Diese Daten werden nicht im Programmcode als allgemeine Vorgabe festgeschrieben. Elektrische Auslegung und mechanische Ventilkompatibilität sind getrennt von diesem Softwaretest zu prüfen.
-
-## Zusätzliche Aktoren ab 0.3.0b2
-
-Shelly 1 Gen4 separat über die offizielle Shelly-Integration prüfen: richtiger Ausgang, Timerverlängerung ohne Relaisimpuls, NC/NO und bestätigter Ablauf. Bei Mehrkanalgeräten jeden verwendeten Ausgang getrennt prüfen. Bei allgemeinen HA-Schaltaktoren Zustandsrückmeldung, AUS/Sommerbetrieb und Verbindungsfehler prüfen. Ohne unterstützten Geräte-Timer muss der Hinweis sichtbar sein; es darf keine autonome Abschaltung als geprüft gelten. Leistungsmessung ist keine Voraussetzung.
+The supplied actuator photos show 230 V AC, NC, 1 W, maximum 550 mA inrush, and 4 mm stroke. These are not hardcoded universal requirements. Electrical sizing and mechanical valve compatibility are separate from software testing.

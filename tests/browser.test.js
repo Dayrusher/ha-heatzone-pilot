@@ -188,7 +188,7 @@ test(
     vm.runInContext(scripts[0][1], context);
     await new Promise((resolve) => setImmediate(resolve));
     assert.ok(startupRemoved);
-    assert.ok(shadow.innerHTML.includes("Deine erste Heizzone"));
+    assert.ok(shadow.innerHTML.includes("Your first heating zone"));
     assert.ok(shadow.innerHTML.includes("<style>"));
     assert.equal(panel._state.zones.length, 0);
     assert.equal(panel._state.simulation, true);
@@ -219,7 +219,7 @@ test(
       panel._click({ target: { closest: () => ({ dataset: { action } }) } });
     await click("add");
     formValues = [
-      ["name", "Meine virtuelle Zone"],
+      ["name", "My virtual zone"],
       ["group", "Test"],
     ];
     await click("wizard:next");
@@ -243,7 +243,7 @@ test(
     await click("wizard:save");
     assert.equal(panel._dialog, null);
     const created = panel._state.zones.at(-1);
-    assert.equal(created.config.name, "Meine virtuelle Zone");
+    assert.equal(created.config.name, "My virtual zone");
     assert.equal(created.config.references.length, 2);
     assert.equal(created.config.polarity, "NO");
     panel._selected = created.config.id;

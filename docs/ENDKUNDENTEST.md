@@ -1,60 +1,59 @@
-# Endkundentest ohne Hardware
+# Hardware-free user test
 
-Der Test beginnt leer. Keine persönlichen Etagen, Geräte oder Sollwerte werden vorab eingerichtet. Eine frei benannte Software-Testzone genügt.
+Start with an empty installation. No personal floors, devices, or setpoints are preconfigured. One freely named virtual zone is enough. This document keeps its original filename for existing links.
 
-## Einrichtung
+## Setup
 
-1. Lokalen Simulator starten oder die Integration selbst in der Betriebsart **Simulation** hinzufügen.
-2. **Zone hinzufügen** öffnen. Namen selbst vergeben; Gruppe optional.
-3. Virtuelle Hardware prüfen und NC auswählen.
-4. **Externe Referenzsensoren** wählen, zwei virtuelle Sensoren und einen Rückfalloffset von −1,5 °C einstellen.
-5. Die Startwerte 60/30 Minuten sowie 24 Stunden prüfen; beliebige Änderungen sind möglich.
-6. Die Zusammenfassung kontrollieren. Hardwareprüfungen müssen weiterhin **offen** sein.
-7. Zone anlegen. Keine YAML-Datei, Helfer oder Automation ist nötig.
+1. Open the standalone browser demo, start the developer simulator, or add the integration in **Simulation** mode.
+2. Select **Add zone**, choose a name, and optionally enter a group.
+3. Check the virtual hardware and select NC.
+4. Choose external reference sensors, two virtual sensors, and a fallback offset of −1.5 °C.
+5. Review the experimental 60/30-minute minimum times and 24-hour lease; they are editable.
+6. Check the summary. Hardware acceptance must still be marked as pending.
+7. Create the zone. No YAML file, helper, or automation is required.
 
-## Referenzsensoren
+## Reference sensors
 
-Im Live-Monitor **Gerätewerte simulieren** öffnen:
+Open the simulated device values in the live monitor:
 
-| Eingabe | Erwartung |
-|---|---|
-| Referenz 1 = 21,2 °C; Referenz 2 = 21,6 °C | Regeltemperatur 21,4 °C |
-| Referenz 1 als Ausfall markieren | Referenz 2 wird benutzt; Information |
-| Beide Referenzen ausgefallen; ST1820 = 23 °C; Rückfalloffset −1,5 °C | Regeltemperatur 21,5 °C, Quelle ST1820-Rückfall; kein Temperatur-Alarm |
-| Referenzen ausgefallen und ST1820 nicht erreichbar | Keine Regeltemperatur; Temperaturfehler, keine neue Freigabe |
-| Referenzen wiederherstellen | Referenzmittelwert wird wieder benutzt |
+| Input | Expected behavior |
+| --- | --- |
+| Reference 1 = 21.2 °C; reference 2 = 21.6 °C | Control temperature 21.4 °C |
+| Reference 1 unavailable | Use reference 2; information only |
+| Both references unavailable; ST1820 = 23 °C; fallback offset −1.5 °C | Control temperature 21.5 °C from ST1820 fallback; no temperature alarm |
+| References unavailable and ST1820 offline | No control temperature; temperature fault; no new lease |
+| References restored | Use the reference mean again |
 
-## Trägheit und Mindestzeiten
+## Hysteresis and minimum times
 
-1. Einen niedrigen gültigen Messwert einstellen und Zeit vorspulen, bis die Zone öffnet. Bei aktivierter Glättung kann das einige virtuelle Minuten dauern.
-2. Messwert deutlich über Sollwert setzen. Die Zone muss bis zum Ablauf der Mindestöffnungszeit offen bleiben.
-3. Danach schließen lassen; erneut kalten Messwert einstellen. Die Mindestschließzeit muss das sofortige Wiederöffnen verhindern.
-4. Sommerbetrieb oder Zone AUS muss eine offene Zone sofort schließen, auch vor Ablauf der normalen Mindestöffnungszeit.
+1. Set a low valid reading and advance virtual time until the zone opens. Smoothing may require several virtual minutes.
+2. Raise the reading above target. The zone should remain open until the normal minimum open time expires.
+3. Let it close, then lower the reading. The minimum closed time should prevent immediate reopening.
+4. Summer mode or zone OFF should close an open zone immediately, before the normal minimum open time expires.
 
-## Watchdog-Modell
+## Watchdog model
 
-1. Mit gültiger Temperatur eine Heizanforderung herstellen und auf **Relais EIN** bei NC achten.
-2. Restliche Heizfreigabe im Monitor prüfen.
-3. **HA-Ausfall simulieren** wählen und **+24 Stunden** drücken.
-4. Der virtuelle lokale Timer muss die Zone schließen. Ein Ereignis muss den Ablauf anzeigen.
-5. Während der simulierten HA-Pause werden keine neuen zentralen Freigaben oder echten Nachrichten erzeugt.
-6. **HA wiederherstellen** wählen. Nach gültiger Neubewertung und gegebenenfalls verbleibender Mindestschließzeit wird normal weitergeregelt.
+1. Create a heating demand with a valid temperature. For NC, the relay should be ON.
+2. Check the remaining heating lease.
+3. Simulate an HA outage and advance by 24 hours.
+4. The virtual local timer should close the zone and record expiry.
+5. No central renewals or real messages should occur during the simulated pause.
+6. Restore HA. Normal regulation should resume after valid evaluation and any remaining minimum closed time.
 
-Das ist ein Softwaretest und ersetzt keinen Ausfalltest am realen Shelly.
+This is a software model, not an outage test on a real Shelly.
 
-## Sollwerte und NO
+## Setpoints and NO
 
-- Den Sollwert in der Übersicht ändern. Danach den Wand-Sollwert im Simulator ändern. Beide Bedienrichtungen müssen in der Anzeige zusammenlaufen.
-- ST1820 im Simulator offline setzen und einen Sollwert über die Zonenübersicht anfordern. Die Änderung muss fehlschlagen und darf später nicht überraschend nachgeholt werden.
-- Eine zweite virtuelle NO-Zone anlegen. Bei geöffnetem Ventil muss das Relais AUS, bei geschlossenem Ventil EIN sein.
+- Change the target in the overview and then the simulated wall target. Both directions should converge in the display.
+- Mark the simulated ST1820 offline and request a new target. The request should fail and must not be replayed later.
+- Create a second virtual NO zone. An open valve should correspond to relay OFF; a closed valve to relay ON.
 
-## Meldungen und Bedienbarkeit
+## Notifications and usability
 
-- Meldungsregel hinzufügen, ändern und entfernen.
-- Benachrichtigungen global ausschalten. Regelung und Lease-Modell müssen weiterlaufen.
-- Eine Regel auf eine einzelne Zone begrenzen.
-- Eine Testmeldung auslösen. In der Simulation erscheint sie ausschließlich im Ereignisprotokoll.
-- DE/EN sowie Hell/Dunkel im lokalen Simulator ausprobieren.
-- Konfiguration exportieren und prüfen, dass sie nur die selbst angelegten Testdaten enthält.
+- Add, edit, and remove a rule; restrict one rule to a single zone.
+- Turn notifications off globally. Regulation and the lease model should continue.
+- Trigger a test notification. Simulation records it only in its event log.
+- Try English/German and light/dark appearance.
+- Export the configuration and verify that it contains only your own virtual test data.
 
-Bitte Fehler mit Version, Schrittfolge, erwartetem und tatsächlichem Verhalten festhalten. Ein Screenshot kann helfen. Zugangsdaten oder komplette unbereinigte HA-Diagnosen sind dafür nicht erforderlich.
+Record the version, steps, and expected/actual behavior when reporting a fault. A screenshot may help. Credentials and complete unredacted HA diagnostics are unnecessary.

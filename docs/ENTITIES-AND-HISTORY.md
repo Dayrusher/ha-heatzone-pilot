@@ -1,43 +1,43 @@
-# Entitäten und Verläufe
+# Entities and history
 
-## Zusätzliche Entitäten je Heizzone
+## Additional entities per zone
 
-| Name | Typ | Bedeutung |
+| Entity | Type | Meaning |
 | --- | --- | --- |
-| Störung | Binärsensor, Diagnose | Ein bei fehlender gültiger Regeltemperatur, fehlendem/fehlgeschlagenem Aktorzugriff oder Sollwert-Synchronisationsfehler. Das Attribut `issues` nennt die Ursachen. |
-| Ventil offen | Binärsensor | Aus Relais und NC-/NO-Polarität abgeleitet. Unbekannt, wenn die Rückmeldung fehlt oder die Ausführung fehlgeschlagen ist. Keine physische Positionsmessung. |
-| Geglättete Regeltemperatur | Temperatursensor | Der Wert nach der konfigurierten Glättung. Ohne gültigen Wert oder bei zurückgesetztem Filter unbekannt. Bei Glättung 0 entspricht er dem aktuellen Regeltemperaturwert. |
-| Regelabweichung | Temperaturdifferenz | Solltemperatur minus geglättete Regeltemperatur. Positiv bedeutet unter Soll, negativ über Soll. Verwendet die HA-Geräteklasse `temperature_delta`, damit auch Fahrenheit korrekt als Differenz umgerechnet wird. |
-| Schaltsperre verbleibend | Dauersensor in Sekunden | Verbleibende Mindestzeit, wenn sie einen sonst erforderlichen Regelwechsel verhindert. 0 bedeutet keine aktuell blockierende Mindestzeit. |
+| Problem | Diagnostic binary sensor | ON for no valid control temperature, unavailable/failed actuator access, or setpoint synchronization error. The `issues` attribute lists causes. |
+| Valve open | Binary sensor | Derived from relay state and NC/NO polarity. Unknown without valid feedback or after failed execution; not a physical position measurement. |
+| Smoothed control temperature | Temperature sensor | Filtered control reading; unknown without a valid value or after filter reset. A smoothing setting of 0 uses the current control value directly. |
+| Control deviation | Temperature difference | Target minus smoothed control temperature. Positive is below target; negative is above. Uses HA's `temperature_delta` class for correct Fahrenheit difference conversion. |
+| Switching lock remaining | Duration sensor, seconds | Remaining minimum time when it blocks an otherwise required regulation transition; 0 means no currently blocking minimum time. |
 
-Ein gültiger ST1820-Rückfall nach Ausfall der Referenzsensoren bleibt eine Information und schaltet den Störungs-Binärsensor allein nicht ein. Der Binärsensor zeigt Störungen sofort, unabhängig von der Verzögerung konfigurierter Benachrichtigungsregeln. Vor der ersten Auswertung sind die Binärzustände unbekannt.
+A valid ST1820 fallback does not itself turn the problem sensor on. The sensor reports faults immediately, independently of notification-rule delays. Binary values are unknown before the first evaluation.
 
-Die bisherigen Entitäts-IDs bleiben bestehen. Insbesondere bleibt der bisherige Ventil-Textsensor erhalten. Die fünf zusätzlichen Entitäten haben deutsche und englische Namen und werden beim Raumgerät angezeigt. Der globale Schalter **HeatZone Pilot Sommerbetrieb** bleibt unter den Integrationseinträgen/Entitäten auffindbar und gilt für alle Zonen.
+Existing entity IDs are retained, including the original textual valve sensor. New entities have English and German translations and belong to the zone device. The global summer-mode switch is available among the integration's entities and applies to all zones.
 
-## Öffnungsdauer und Öffnungszyklen
+## Open duration and opening cycles
 
-Beide vorhandenen Zähler liefern jetzt auch im Echtbetrieb Werte, ebenso im lesenden Überwachungsmodus. Gezählt werden beobachtete Übergänge von geschlossen nach offen. Eine erste offene Rückmeldung nach Start oder Verbindungsunterbrechung erzeugt keinen erfundenen neuen Öffnungszyklus. Fehlgeschlagene Befehle zählen nicht.
+Counters work in real control and read-only monitoring. Cycles count observed closed-to-open transitions. An initially open observation after startup or reconnection does not invent a new cycle. Failed commands do not count.
 
-Die Dauer wird näherungsweise aus aufeinanderfolgenden Rückmeldungen ermittelt. Ein bekannter lokaler Abschaltzeitpunkt begrenzt das gezählte Intervall. Ohne Rückmeldung wird das Intervall unterbrochen; Verbindungs- und HA-Ausfallzeiten werden nicht nachträglich als geöffnet angenommen. Die Summen sind keine physische Ventilmessung und kein Wärmemengenzähler.
+Duration is approximated from consecutive observations, capped by a known local shutdown deadline. Missing feedback breaks the interval; connection/HA outages are not backfilled as open. These totals are neither physical valve measurements nor heat-meter readings.
 
-Summen werden beim geordneten Beenden sowie regelmäßig etwa minütlich gespeichert. Bei abruptem Abbruch kann der noch nicht gespeicherte Anteil seit der letzten Speicherung fehlen. Nach Neustart werden nur Summen geladen, keine Ausgangszustände, Timer oder laufenden Zeitintervalle. Die Zählung beginnt ab dieser Version; frühere Laufzeiten werden nicht rekonstruiert. Die Simulation behält ihre bisherigen sitzungsbezogenen Modellzähler.
+Totals are saved approximately once a minute and on orderly shutdown. An abrupt crash can lose the unsaved increment. Restart restores totals only, not relay states, timers, or running intervals. Counters start with version 0.3.0b4 and do not reconstruct older usage. Simulation retains its session-based modeled counters.
 
-## Diagramm bedienen
+## Chart controls
 
-Im Reiter **Verläufe** zuerst eine Zone und dann den Zeitraum wählen:
+In **History**, select a zone and a period:
 
-- Letzte Stunde, letzte 12 oder 24 Stunden, letzte 7 oder 30 Tage.
-- Kalenderwoche ab Montag oder Kalendermonat. Der aktuelle Zeitraum reicht bis jetzt; Vor-/Zurück zeigt die vorherigen Wochen oder Monate.
-- Eigener Zeitraum mit Von/Bis, höchstens 93 Tage pro Abfrage. Zukünftige oder umgekehrte Bereiche werden abgewiesen.
+- Last hour, last 12/24 hours, or last 7/30 days.
+- Calendar week starting Monday, or calendar month. The current period ends at now; previous/next browses other periods.
+- Custom from/to range, up to 93 days per request. Future and reversed ranges are rejected.
 
-Vor-/Zurück verschiebt die gewählte Periode. „Aktualisieren“ liest die Daten erneut. Die aktuellen Verläufe werden beim offenen Reiter etwa minütlich nachgeladen. Kalender und Beschriftungen verwenden die lokale Zeitzone des Browsers.
+Previous/next shifts the selected period. Refresh reloads data; an open history tab refreshes current data about once a minute. Calendars and labels use the browser's local time zone.
 
-Mit der Maus ins Diagramm gehen oder auf dem Handy antippen: Eine senkrechte Markierung und die Wertebox zeigen Zeitpunkt, Regeltemperatur, Solltemperatur und ST1820-Messwert am gewählten Datenpunkt. Das Diagramm ist per Tab erreichbar; Links/Rechts bewegen den Datenpunkt, Pos1/Ende springen an die Ränder, Escape blendet die Box aus. Fehlende Werte werden als Strich angezeigt und nicht als 0 ersetzt. Sollwertänderungen werden als Stufen dargestellt.
+Point with a mouse or tap on mobile to show a vertical marker and tooltip with time, control temperature, target, and ST1820 reading. The chart is keyboard accessible: Left/Right moves between data points, Home/End selects an edge, and Escape hides the tooltip. Missing values appear as a dash, never zero. Target changes use a step line.
 
-## Datenquelle und Aufbewahrung
+## Data source and retention
 
-Im Echtbetrieb verwendet die Oberfläche die bestehende authentifizierte HA-History-WebSocket-Schnittstelle für die zugeordneten nativen Sensoren. Die Entitäten werden aus der HA-Registry bestimmt; umbenannte Entitäts-IDs werden berücksichtigt. Es werden keine Geräte direkt abgefragt und keine Recorder-Einstellungen geändert.
+Real history uses HA's existing authenticated History WebSocket interface and registry-derived sensor IDs, including renamed entities. It does not query devices directly or change Recorder settings.
 
-Für längere Verläufe müssen HA History und Recorder vorhanden sein und die Sensoren tatsächlich aufzeichnen. Angezeigt werden nur noch aufbewahrte Daten. Eine Auswahl von 30 Tagen erzeugt keine fehlenden Daten und verlängert keine Aufbewahrungsfrist. Ausgeschlossene Sensoren, gelöschte Historie oder fehlende Aufzeichnung bleiben leer. Bei fehlender Anbindung erscheint ein Hinweis. Regelung und neue Statusentitäten funktionieren unabhängig von dieser Diagrammanbindung.
+HA History and Recorder must be available and recording the relevant sensors. Only retained recordings can be shown. Selecting 30 days does not create missing data or extend retention. Excluded sensors, purged history, or absent recordings remain empty. A missing history connection is disclosed; regulation and status entities continue independently.
 
-In der Simulation stammen die Kurven ausschließlich aus der laufenden virtuellen Sitzung; es erfolgen keine Recorder-Abfragen. Große Kurven werden für die Darstellung reduziert, wobei Spitzen und Datenlücken berücksichtigt werden. Die Wertebox verwendet weiterhin die geladenen Datenpunkte.
+Simulation charts use only the current virtual session, with no Recorder queries. Rendering reduction preserves spikes and gaps; the tooltip still uses the loaded data points.

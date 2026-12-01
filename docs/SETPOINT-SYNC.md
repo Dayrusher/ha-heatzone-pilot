@@ -1,31 +1,31 @@
-# Solltemperatur abgleichen
+# Setpoint synchronization
 
-Im Modus **Aktive Regelung** bilden ST1820 und HeatZone-Pilot-Heizzone ein Sollwertpaar. Der ST1820 bleibt über die offizielle Shelly-Integration verbunden. Dafür sind keine zusätzlichen Helfer oder Automationen nötig. In der Simulation sind alle Werte virtuell; im Überwachungsmodus sind Schreibaktionen gesperrt.
+In **Active control**, the ST1820 and HeatZone Pilot zone form a synchronized setpoint pair. The thermostat stays connected through the official Shelly integration. No additional helpers or automations are needed. Simulation uses virtual values; monitoring blocks writes.
 
-## Bedienung
+## Operation
 
-- **HeatZone Pilot → Wandgerät:** Auf der Zonenkarte „Solltemperatur“ wählen und bestätigen. Alternativ die Temperatur der nativen HeatZone-Pilot-Climate-Entität ändern. Derselbe Gerätepfad wird verwendet.
-- **Wandgerät → HeatZone Pilot:** Den Sollwert am ST1820 ändern. Nach der nächsten Rückmeldung wird dieser Wert in der Heizzone übernommen. Änderungen an der ursprünglichen Shelly-Climate-Entität werden ebenso übernommen, sobald das Gerät sie zurückmeldet.
-- **Bestätigung ausstehend:** Die Zonenkarte zeigt die angeforderte Temperatur separat. Die große Sollwertanzeige und die Regelung verwenden weiterhin den bestätigten Wert. Währenddessen bitte die Rückmeldung abwarten; eine zweite Anforderung wird abgewiesen.
-- **Nicht bestätigt:** Der bisherige Sollwert bleibt gültig. Im Live-Monitor und auf der Zonenkarte steht die fehlgeschlagene Anforderung. Verbindung und Wandwert prüfen und bei Bedarf ausdrücklich erneut anfordern.
+- **HeatZone Pilot → wall:** Change the setpoint on the zone card or native HeatZone Pilot climate entity. Both use the same device path.
+- **Wall → HeatZone Pilot:** Adjust the ST1820 target. Device feedback updates the zone. Changes through the original Shelly climate entity are also adopted once the device reports them.
+- **Pending:** The card shows the requested temperature separately. Regulation and the main setpoint display continue using the confirmed value. A second request is rejected while confirmation is pending.
+- **Not confirmed:** The last confirmed target remains valid; the failed request stays visible on the card and live monitor. Check the connection and wall value, then explicitly retry if needed.
 
-## Ablauf und Konflikte
+## Feedback and conflicts
 
-Vor einem Schreibauftrag wird der Wandwert frisch gelesen. So wird ein älterer HA-Zwischenstand nicht als nachträgliche Wandänderung interpretiert. Ein erfolgreicher Schreibaufruf allein ist noch keine Bestätigung. Solange eine Bestätigung aussteht, plant die Integration nach dem jeweiligen Prüflauf eine weitere Prüfung nach einer Sekunde. Die normale Zustandsüberwachung bleibt aktiv.
+Immediately before writing, the device target is read again. This avoids treating an older HA cache value as a later wall change. A successful write response alone is not confirmation. Pending requests schedule an additional check after one second while ordinary state monitoring continues.
 
-Der angeforderte Wert gilt erst bei passender Geräterückmeldung als bestätigt. Meldet das Gerät stattdessen einen vom unmittelbar vor dem Schreiben gelesenen Wert abweichenden Sollwert, wird dieser übernommen und die Anforderung beendet. So werden Wandänderungen und vom Gerät angepasste Werte berücksichtigt. Die Integration kann nahezu gleichzeitige Bedienvorgänge nicht anhand einer gemeinsamen Uhr exakt zeitlich ordnen.
+Only matching device feedback confirms the request. If the device instead reports a target different from the fresh pre-write baseline, that wall value wins and ends the pending request. This covers physical edits and device-adjusted targets. Nearly simultaneous operations cannot be ordered exactly using a shared clock.
 
-Die Bestätigungsfrist beträgt 15 Sekunden ab Anforderung; laufende, begrenzte Gerätezugriffe können den Zeitpunkt der Anzeige beeinflussen. Bei Ablauf wird der zuletzt gelesene Wandwert verwendet und die Anforderung als nicht bestätigt angezeigt. Ein unverändert alter Wert ist keine Entwarnung. Ein später geänderter Wandwert oder eine neue ausdrückliche Anforderung beendet diesen Zustand.
+The confirmation deadline is 15 seconds from the request. Bounded in-flight I/O may affect when the status becomes visible. On expiry, the latest wall value is used and the request is marked unconfirmed. Repeated reports of the unchanged old target do not clear that error; a later changed wall value or a new explicit request does.
 
-Ein bloßes Einlesen sendet keinen Schreibauftrag zurück. Offline-Anforderungen werden abgewiesen. Bei Verbindungsverlust werden ausstehende Anforderungen beendet. Nach Wiederverbindung und Neustart wird der Wandwert neu übernommen; gespeicherte Präferenzen lösen keinen nachträglichen Schreibauftrag aus.
+Reading a target does not echo it back as a write. Offline requests are rejected and connection loss cancels pending requests. Reconnection or restart adopts the current wall value without replaying stored preferences or old commands.
 
-## Eigener Gerätetest
+## Physical device check
 
-Erst nach eigener Einrichtung und ausdrücklich gewählter aktiver Regelung:
+After completing setup and explicitly selecting active control:
 
-1. Wandwert und bestätigten Sollwert im Live-Monitor vergleichen.
-2. In HeatZone Pilot einen anderen Sollwert wählen. Angeforderten Wert, anschließende Bestätigung und Anzeige am ST1820 prüfen.
-3. Am ST1820 einen anderen Sollwert einstellen. Prüfen, ob Live-Monitor und native HeatZone-Pilot-Climate-Entität denselben Wert übernehmen.
-4. Den Sollwert über die native HeatZone-Pilot-Climate-Entität ändern und die Rückmeldung am Wandgerät prüfen.
+1. Compare the wall target and confirmed target in the live monitor.
+2. Request a different target in HeatZone Pilot; check the pending value, confirmation, and ST1820 display.
+3. Change the target on the ST1820; check the live monitor and native HeatZone Pilot climate entity.
+4. Change the native HeatZone Pilot climate target and check device feedback.
 
-Diese Schritte sind eine Anleitung für die spätere Geräteabnahme. Die automatisierten Tests führen sie mit emulierten Geräten durch, ohne eine persönliche HA-Installation zu verwenden.
+The user has confirmed basic bidirectional operation. Automated tests use emulated devices; delayed feedback, conflicts, and other firmware still require appropriate installation-specific checks.

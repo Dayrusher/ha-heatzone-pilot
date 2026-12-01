@@ -1,81 +1,71 @@
 # Changelog
 
-## 0.3.0b6 — 01.12.2026
+## 0.3.0b6 — 1 December 2026
 
-- Bewusste Änderungen des manuellen ST1820-Offsets oder Rückfalloffsets umgehen die 15-Minuten-Frist für automatische Displaykorrekturen. Auch Zurücksetzen auf 0 wird übertragen, statt zunächst nur in HeatZone Pilot zu wirken.
-- Eine noch ausstehende Temperaturmeldung nach der vorherigen Korrektur wird weiterhin abgewartet, damit alte Messwerte nicht mit einem neuen Geräteoffset doppelt korrigiert werden.
-- Automatische Referenzanpassungen bleiben begrenzt; bloßes Speichern oder Umbenennen löst keine zusätzliche Freigabe aus. Gerätebasis, Wertebereich und Rückleseprüfung bleiben erhalten.
-- Regressionstests für −5 → +5 → 0, verzögerte Meldungen, Celsius/Fahrenheit, Rückfalloffset und den HA-Speicherbefehl. Hilfetext zur tatsächlich aktiven Gerätekorrektur berichtigt.
+- Deliberate manual/fallback ST1820 offset edits bypass the 15-minute automatic correction interval, including reset to zero.
+- Pending fresh temperature feedback still prevents interpreting an old reading with a new device offset twice.
+- Automatic reference updates remain limited; renaming or unchanged saves do not release an extra write. Baseline, range, and read-back checks remain intact.
+- Regression coverage for −5 → +5 → 0, delayed reports, Celsius/Fahrenheit, fallback offset, and the HA save command. Corrected offset help text.
 
-## 0.3.0b5 — 30.11.2026
+## 0.3.0b5 — 30 November 2026
 
-- Persistente Rückstelltimer für Shelly-RPC-Ausgänge: NC `auto_off`, NO `auto_on`, passend zur Heizfreigabe. Der einmalige Schalt-Timer bleibt für bestätigte Erneuerungen erhalten.
-- Software-Neustart am Gen4 mit Firmware 2.2.0 real geprüft: Der Auto-Timer beginnt erneut mit voller Frist und verhindert den beobachteten Zustand ohne jeden Timer. Die alte Restzeit wird nicht fortgeführt.
-- ST1820-Basisoffset mit Firmware-kompatiblem KVS-Schlüssel ohne Punkte speichern. Vorhandene lesbare Altanker übernehmen, beschädigte Anker nicht überschreiben, Transportzugriff auf eigene Schlüssel begrenzen.
-- Regressionstests für verlorene Neustart-Timer, NC/NO-Rückstellung, fehlende unnötige Konfigurationsschreibvorgänge und Offsetmigration. Hardwareprüfstand anschließend vollständig zurückgestellt; keine neue Integration in das persönliche HA installiert.
+- Persistent return timers for Shelly RPC outputs: NC `auto_off`, NO `auto_on`, matching the lease. One-shot command timers remain in use for confirmed renewals.
+- Real Gen4 2.2.0 software-reboot test confirmed a new full timer interval instead of an output left without any timer; the previous remaining time is not retained.
+- Firmware-compatible ST1820 baseline key without dots; readable legacy anchors migrate without changing the baseline. Invalid anchors are not overwritten; transport access stays limited to owned keys.
+- Regression tests for lost reboot timers, NC/NO return, avoiding repeated configuration writes, and migration. Bench settings were restored; the new version was not installed automatically into the user's HA.
 
-## 0.3.0b4 — 30.11.2026
+## 0.3.0b4 — 30 November 2026
 
-- Fünf neue Raum-Entitäten: Störung, Ventil offen, geglättete Regeltemperatur, Regelabweichung und verbleibende Schaltsperre.
-- Bestätigungsbasierte Öffnungsdauer und Öffnungszyklen im Echtbetrieb, mit dauerhaft gespeicherten Summen und ohne nachgerechnete Ausfallzeiten.
-- Interaktive Verläufe mit Zeiträumen, Kalenderwoche/-monat, Vor-/Zurück, eigener Datumsauswahl und Wertebox für Maus, Touch und Tastatur.
-- Bestehende HA-History-/Recorder-Anbindung lesen, Datenlücken erhalten und verspätete Antworten für inzwischen gewechselte Zonen verwerfen.
-- Neue Entitäten und echte Recorder-Abfrage in getrenntem HA Core geprüft; [Anleitung](docs/ENTITIES-AND-HISTORY.md) ergänzt. Keine Änderung an einer persönlichen HA-Installation.
+- Added per-zone problem, valve-open, smoothed-temperature, control-deviation, and remaining-lock entities.
+- Real open-duration/cycle counters use confirmed observations and persistent totals without backfilling outages.
+- Interactive history: rolling periods, calendar week/month, previous/next, custom dates, and mouse/touch/keyboard tooltip.
+- Read existing HA History/Recorder, preserve gaps, and reject late responses for a previously selected zone.
+- Entity and Recorder checks in isolated real Core; added the [history guide](docs/ENTITIES-AND-HISTORY.md). No personal HA changes for that update.
 
-## 0.3.0b3 — 30.11.2026
+## 0.3.0b3 — 30 November 2026
 
-- Sollwert vor dem Schreiben direkt am ST1820 lesen; bestätigten und angeforderten Wert getrennt anzeigen.
-- Ausstehende Bestätigung mit zusätzlicher Sekundenprüfung verfolgen; Bestätigungsfrist beginnt mit der Anforderung.
-- Schreibfehler sofort veröffentlichen. Ein unverändert alter Wandwert löscht einen Bestätigungsfehler nicht mehr.
-- Native Climate-Attribute für angeforderte und fehlgeschlagene Solltemperatur; zusätzliche Geräte- und HA-Tests für Rückmeldung, Frist, Wiederverbindung und Timer-Abbau.
-- [Bedienung und Konfliktverhalten](docs/SETPOINT-SYNC.md) dokumentiert. Keine Änderung an einer persönlichen HA-Installation und keine Hardwareabnahme.
+- Read the ST1820 target immediately before writing; distinguish requested from confirmed values.
+- Add one-second confirmation polling with a deadline starting at the request.
+- Publish write errors immediately; unchanged old wall reports no longer clear them.
+- Native climate synchronization/request/failure attributes and tests for feedback, reconnect, timing, and cleanup.
+- Documented [operation and conflicts](docs/SETPOINT-SYNC.md). Software tests did not modify personal HA or constitute hardware acceptance.
 
-## 0.3.0b2 — 30.11.2026
+## 0.3.0b2 — 30 November 2026
 
-Modellbindung der Aktoren entfernt. Geeignete HA-Schaltentitäten werden über ihre vorhandene Integration geschaltet und erst nach Zustandsrückmeldung bestätigt. Shelly-RPC-Ausgänge, einschließlich Shelly 1 Gen4, behalten die lokale Freigabe und Rückleseprüfung; Mehrkanalgeräte verwenden den ausgewählten Ausgang. Leistungsmessung ist optional und wird bei mehreren Kanälen nicht versehentlich einem anderen Ausgang zugeordnet.
+Removed the actuator model restriction. Suitable HA switches use their existing integration and require state confirmation. Shelly RPC outputs, including Shelly 1 Gen4, retain local leases and read-back; multichannel devices use the selected output. Power metering is optional and is not assigned ambiguously across channels.
 
-Ohne unterstützten Geräte-Timer werden keine Freigabe oder deren Ablauf erfunden. Einrichtung und Live-Monitor zeigen die fehlende lokale Abschaltung; die zugehörigen Timerfelder werden ausgeblendet. Konfigurationsschalter und eigene Integrationsschalter sind ausgeschlossen. Zusätzliche Prüfungen decken allgemeines HA-Schalten, NC/NO, verspätete/fehlende Rückmeldung, passive Sperre, Gen4-Erkennung und Kanalbindung ab.
+Generic switches disclose missing device-side shutdown and hide unsupported lease controls. No nonexistent deadline/expiry is invented. Own/configuration switches are excluded. Added generic NC/NO, delayed/missing state, passive-lock, Gen4 binding, and channel tests.
 
-## 0.3.0b1 — 30.11.2026
+## 0.3.0b1 — 30 November 2026
 
-Erste öffentliche Testausgabe vorbereitet: HACS-Metadaten, echte GitHub-Verweise, lokales Brand-Icon, Fehlervorlagen und Installations-/Update-Anleitung. GitHub-Workflows prüfen Software, HACS und Hassfest und erstellen erst nach erfolgreichen Prüfungen eine Veröffentlichung oder einen Release-Entwurf. Versionsnummer, Tag und Repository werden vor dem Release auf Übereinstimmung geprüft.
+First public beta: HACS metadata, GitHub links, local brand icon, issue templates, install/update guidance, and gated quality/HACS/Hassfest/release workflows. Version, tag, and repository consistency are checked before publication.
 
-Der eigenständige Browser-Test bündelt das originale Frontend mit einer JavaScript-Portierung der Simulationslogik. Sieben Vergleichsabläufe mit 331 Befehlsprüfpunkten gleichen die Ergebnisse mit dem Python-Simulator ab. Der Betreiber hat den Browser-Bedientest abgeschlossen; die orange Heizt-Markierung ist von 3 auf 6 Pixel verbreitert. Interne Arbeitsnotizen sind von Quellpaketen und Veröffentlichung ausgenommen.
+The standalone browser demo bundles the frontend with a JavaScript simulator. Seven differential traces check 331 command checkpoints against Python. The user accepted the browser flow and the heating indicator increased from three to six pixels. Internal working notes are excluded from public source packages. Physical firmware/timer/display acceptance was still pending for this release; Core target 2026.11.3.
 
-Die reale Shelly-/Firmware-/Timer-/Display-Abnahme steht weiterhin aus. Zielstand ist HA Core 2026.11.3. Der Browsertest gilt nicht als Hardwareabnahme oder persönliche HA-Einrichtungsprüfung.
+## 0.2.1 — 30 November 2026
 
-## 0.2.1 — 30.11.2026
+Updated device-registry lookup to the Core 2026.11.3 integration-entry-scoped API, fixing first-zone creation in a real running Core. HA shutdown now drains in-flight operations, cancels timers/listeners/notification tasks, saves preferences, and rejects later commands.
 
-Zonen verwenden die aktuelle, auf den Integrationseintrag begrenzte Gerätesuche von HA Core 2026.11.3. Der veraltete Aufruf konnte das Anlegen der ersten Zone im tatsächlich laufenden Core verhindern.
+135 automated tests passed, plus two isolated real-Core processes validating the installed ZIP through HTTP/WebSocket/native entities, restart, rename, reload, deletion, and shutdown. They did not start the Shelly stack/discovery. A repeat visual browser test was blocked by the Windows browser-control policy; hardware and user acceptance were still open.
 
-Beim HA-Stopp werden Zeitgeber und Zustandsabonnements abgemeldet, Einstellungen gespeichert und Benachrichtigungsaufgaben beendet. Bereits laufende Vorgänge werden vor dem Einsammeln der Aufgaben abgeschlossen, damit keine verspätet erzeugte Aufgabe das Entladen überlebt. Neue Befehle nach dem Stopp werden abgelehnt.
+## 0.2.0 — 30 November 2026
 
-135 automatisierte Einzeltests bestanden. Zwei zusätzliche Systemabläufe starten echten HA Core in einer separaten lokalen Testkonfiguration und prüfen das installierte ZIP über HTTP, WebSocket und native Entitäten einschließlich Neustart, Umbenennen, Neuladen, Löschen und Shutdown. Shelly-Verbindung und Hardwareerkennung werden in diesen Systemtests nicht gestartet. Die erneute visuelle Browserprüfung ist durch die Windows-Browsersteuerung blockiert; Hardwareabnahme und Endkundentest bleiben offen.
+Implemented active NC/NO switching with time limits, output/timer read-back, confirmed setpoints, and rate-limited ST1820 offsets over the existing official Shelly connection. No extra device session or user automation.
 
-## 0.2.0 — 30.11.2026
+Saved the original calibration baseline before correction and anchored it on the device. Associated delayed temperature reports with offset configuration. Missing display metadata does not invalidate a valid native temperature. Failed switching does not confirm a lease; retry/backoff preserves fault durations.
 
-Aktive Regelung implementiert: zeitbegrenztes NC-/NO-Schalten, Rücklesen und Prüfen von Ausgang/Timer, bestätigte Sollwert-Synchronisation und ST1820-Geräteoffset mit begrenzten Schreibzugriffen. Der Verbindungsadapter nutzt die bestehende offizielle Shelly-Integration; keine eigene Gerätesitzung und keine zusätzlichen Benutzer-Automationen.
+Simulation remains the empty default, monitoring passive, and active control explicit. Updated UI/entities/export/docs. 134 tests passed, including 24 independent protocol/active tests. No personal HA changes or full hardware acceptance.
 
-Kalibrierungsbasis wird vor dem Schreiben gesichert und im eigenen Geräteschlüssel verankert. Sensorbericht und Offsetkonfiguration werden bei verzögerter Meldung zeitlich zugeordnet. Eine fehlende Display-Metadatenabfrage entwertet keine gültige native ST1820-Temperatur. Fehlgeschlagene Schaltanforderungen bestätigen keinen Ausgang und keine Lease; Wiederholungen sind begrenzt und Störungszeiten bleiben erhalten.
+## 0.1.2 — 30 November 2026
 
-Simulation bleibt die leere Vorauswahl, Monitoring passiv, Aktive Regelung eine eigene Betriebsart. Oberfläche, native Entitäten, Export und Dokumentation sind angepasst. 134 Tests bestanden, einschließlich 24 Protokoll-/Aktivtests mit unabhängiger RPC-Geräteemulation. Reale Hardwareabnahme steht aus; kein persönlicher Home Assistant wurde eingerichtet oder verändert.
+Preserved virtual target limits across create/edit/restore; simulated wall targets respect bounds and step. Configuration edits discard pending old setpoint requests. Smoothing starts fresh after pause/summer/OFF. Late recovery uses actual expiry rather than restarting elapsed minimum closed times; persistent actuator outages keep expiry visible.
 
-## 0.1.2 — 30.11.2026
+Validated complete stored configuration before adoption, added boundary tests and a reproducible seven-day/seven-zone scenario. 103 tests passed. Real outputs remained locked in that version.
 
-Sollwertgrenzen bleiben nach dem Anlegen, Ändern und Wiederherstellen einer virtuellen Zone erhalten. Simulierte Wand-Sollwerte beachten den Zonenbereich und die Schrittweite. Änderungen an der Konfiguration verwerfen eine noch ausstehende alte Sollwertanforderung.
+## 0.1.1 — 30 November 2026
 
-Nach Steuerungspause, Sommerbetrieb oder ausgeschalteter Zone beginnt die Temperaturglättung mit einem frischen Messwert. Das Lease-Modell berücksichtigt bei einem späten Wiederanlauf den tatsächlichen Ablaufzeitpunkt; bereits abgelaufene Mindestschließzeiten beginnen nicht erneut. Der Ablaufstatus bleibt bei anhaltendem Aktorausfall sichtbar.
+Fixed temperature-unit handling when ST1820 temperature and actuator power were read together. Added Celsius/Fahrenheit with W/kW, unavailable power, stale GUI commands, unloaded commands, and version consistency checks. Real device writes remained locked.
 
-Gespeicherte Konfiguration wird vor Übernahme vollständig geprüft; Fehler verändern den bestehenden Zustand nicht teilweise. Neue Grenzfalltests und ein reproduzierbares siebentägiges Szenario mit sieben virtuellen Zonen ergänzen die Prüfung. Insgesamt 103 Tests bestanden. Reale Ausgänge bleiben gesperrt.
+## 0.1.0 — 30 November 2026
 
-## 0.1.1 — 30.11.2026
-
-Fehler beim gleichzeitigen Einlesen von ST1820-Temperatur und Aktorleistung behoben: Die Leistungseinheit überschreibt nicht mehr die Temperatureinheit. Dadurch bleiben gültige Wandtemperatur und Sollwert auch bei vorhandener oder ausgefallener Leistungsmessung verfügbar.
-
-Zusätzliche Regressionstests für Celsius/Fahrenheit zusammen mit Watt/kW, ausgefallene Leistungssensoren, veraltete GUI-Befehle und Befehle nach dem Entladen. Versionskonsistenz zwischen Manifest, Laufzeit und Paketmetadaten geprüft. Reale Geräteschreibzugriffe bleiben gesperrt.
-
-## 0.1.0 — 30.11.2026
-
-Erste Software-Testversion mit leerem Einrichtungsassistenten, ausführbarer Simulation, passiver Shelly-Zuordnung, Temperaturkorrektur und ST1820-Rückfall, Regelung mit NC/NO und 60/30-Minuten-Mindestzeiten, 24h-Lease-Modell, Sollwert-Synchronisationsmodell, nativen Entitäten, grafischer Benachrichtigungsverwaltung und lokalem Simulator.
-
-Reale Schaltausgänge, reales Sollwertschreiben und Offset-/Display-Synchronisation bleiben bis zu gesonderten Hardwaretests gesperrt. Kein Eingriff in die Installation des Benutzers.
+Initial software test version: empty wizard, executable simulation, passive Shelly assignment, correction/fallback, NC/NO regulation with experimental minimum times, 24-hour lease model, setpoint model, native entities, graphical notification rules, and local simulator. Real switching, target writes, and offset/display synchronization remained locked pending separate hardware tests.

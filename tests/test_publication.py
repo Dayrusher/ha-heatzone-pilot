@@ -75,7 +75,7 @@ class PublicationTests(unittest.TestCase):
                 patch.object(package_release, "COMPONENT", root / "custom_components/heatzone_pilot"),
             ):
                 package_release.package(output)
-            with ZipFile(output / "HeatZone-Pilot-1.0.0-Quellcode.zip") as archive:
+            with ZipFile(output / "HeatZone-Pilot-1.0.0-Source.zip") as archive:
                 self.assertIn("hacs.json", archive.namelist())
                 self.assertIn("docs/public.md", archive.namelist())
                 for forbidden in ("docs/STATUS.md", "work/README.md", ".env"):

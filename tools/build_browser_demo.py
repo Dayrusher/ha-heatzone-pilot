@@ -31,7 +31,7 @@ def build(output):
     script += """
 const offlineSimulator = new BrowserSimulator();
 const offlinePanel = document.querySelector('heatzone-pilot-panel');
-offlinePanel.hass = {language: 'de', callWS: async (message) => offlineSimulator.command(message)};
+offlinePanel.hass = {language: 'en', callWS: async (message) => offlineSimulator.command(message)};
 document.querySelector('#theme').addEventListener('click', () => {
   const dark = document.body.classList.toggle('dark');
   document.querySelector('#theme').setAttribute('aria-pressed', String(dark));
@@ -42,10 +42,10 @@ document.querySelector('#startup').remove();
     assert "import.meta" not in script and not re.search(r"^import ", script, re.M)
     page = (
         """<!doctype html>
-<html lang="de"><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>HeatZone Pilot – Browser-Test ohne Installation</title>
+<title>HeatZone Pilot – Offline browser test</title>
 <style>
 body{margin:0;background:#f6f7fb;color:#202735;font:15px system-ui,sans-serif}
 .offline-help{padding:14px 20px;border-bottom:1px solid #cbd1de;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
@@ -54,11 +54,11 @@ body{margin:0;background:#f6f7fb;color:#202735;font:15px system-ui,sans-serif}
 body.dark{background:#131521;color:#e9edf7;--primary-background-color:#131521;--card-background-color:#1e2231;--primary-text-color:#e9edf7;--secondary-text-color:#9ea8bf;--divider-color:#32394b;--primary-color:#a8b7ff;--text-primary-color:#151b30;--error-color:#ff929b}
 #startup{padding:20px}
 </style></head><body>
-<div class="offline-help"><div><strong>Browser-Test · ohne Installation · vollständig offline</strong>
-<p>Beginne mit „Zone hinzufügen“. Alle Werte sind virtuell. Änderungen gelten bis zum Neuladen dieser Seite. Über „Dokumentation“ kannst du deine Konfiguration herunterladen.</p></div>
-<button id="theme" type="button" aria-pressed="false">Hell / Dunkel</button></div>
-<p id="startup" role="status">Die Testoberfläche wird geladen. Falls diese Meldung stehen bleibt: Datei herunterladen und in einem normalen Browser mit aktiviertem JavaScript öffnen.</p>
-<noscript>Für diese Testoberfläche muss JavaScript im Browser aktiviert sein. Es wird keine zusätzliche Software benötigt.</noscript>
+<div class="offline-help"><div><strong>Browser test · no installation · fully offline</strong>
+<p>Start with “Add zone”. All values are virtual and changes last until reload. Use “Documentation” to download your configuration. English and German are available in the language selector.</p></div>
+<button id="theme" type="button" aria-pressed="false">Light / Dark</button></div>
+<p id="startup" role="status">Loading the test interface. If this message remains, download the file and open it in a regular browser with JavaScript enabled.</p>
+<noscript>This test interface requires JavaScript. No additional software is needed.</noscript>
 <heatzone-pilot-panel></heatzone-pilot-panel>
 <script>
 (() => { 'use strict';

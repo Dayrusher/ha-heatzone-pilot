@@ -42,7 +42,7 @@ jobs:
             python tools/check_release.py --repository "$REPOSITORY" --github-output "$GITHUB_OUTPUT"
           fi
       - run: python tools/package_release.py --output build
-      - run: python tools/build_browser_demo.py --output build/HeatZone-Pilot-Browsertest.html
+      - run: python tools/build_browser_demo.py --output build/HeatZone-Pilot-Browser-Test.html
       - name: Publish tested release or draft
         env:
           GH_TOKEN: ${{ github.token }}
@@ -55,4 +55,4 @@ jobs:
           options=()
           if [[ "$IS_PRERELEASE" == true ]]; then options+=(--prerelease --latest=false); fi
           if [[ "$IS_DRAFT" == true ]]; then options+=(--draft); fi
-          gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --title "HeatZone Pilot $RELEASE_VERSION" --notes-file "docs/releases/$RELEASE_VERSION.md" "${options[@]}" build/*.zip build/*.html build/START-HIER.txt build/SHA256SUMS.txt
+          gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --title "HeatZone Pilot $RELEASE_VERSION" --notes-file "docs/releases/$RELEASE_VERSION.md" "${options[@]}" build/*.zip build/*.html build/START-HERE.txt build/SHA256SUMS.txt
