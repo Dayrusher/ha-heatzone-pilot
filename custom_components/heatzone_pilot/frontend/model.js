@@ -165,8 +165,8 @@ export const REASONS = {
     "Awaiting a new temperature report after offset change",
   ],
   offset_rate_limited: [
-    "Nächster Offsetabgleich nach Mindestabstand",
-    "Offset update rate limited",
+    "Automatischer Offsetabgleich: 15-Minuten-Abstand",
+    "Automatic offset update: 15-minute interval",
   ],
   offset_not_confirmed: [
     "Geräteoffset nicht bestätigt",
@@ -311,7 +311,7 @@ export const TEXT = {
     refHelp:
       "Bei Sensorausfällen werden verbleibende Referenzen verwendet. Fallen alle aus, übernimmt der ST1820 mit Rückfalloffset. Ein Alarm entsteht erst ohne gültige Temperatur.",
     offsetHelp:
-      "Korrektur auf den gemeldeten ST1820-Wert. Eine Gerätekalibrierung wird in dieser Version nicht verändert. Display-Synchronisation: Hardwaretest offen.",
+      "Zusätzliche Korrektur zur gespeicherten ST1820-Basis. Aktive Regelung gleicht den Geräteoffset im unterstützten Bereich ab. Manuelle Änderungen warten nicht auf die 15-Minuten-Frist; eine neue Temperaturmeldung kann noch ausstehen.",
     minOn: "Mindestöffnungszeit (min)",
     minOff: "Mindestschließzeit (min)",
     cold: "Einschaltdifferenz (°C)",
@@ -507,7 +507,7 @@ export const TEXT = {
     refHelp:
       "Remaining reference sensors are averaged. When all fail, the ST1820 takes over with the fallback offset. An alarm is raised only when no valid temperature remains.",
     offsetHelp:
-      "Correction applied to the ST1820 reported value. Device calibration is not changed in this version. Display synchronization awaits hardware testing.",
+      "Additional correction relative to the saved ST1820 baseline. Active control synchronizes the device offset within its supported range. Manual changes bypass the 15-minute interval; a new temperature report may still be pending.",
     minOn: "Minimum open time (min)",
     minOff: "Minimum closed time (min)",
     cold: "Switch-on difference (°C)",

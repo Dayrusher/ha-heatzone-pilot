@@ -29,6 +29,8 @@ Der Start-Sollwert einer virtuellen Testzone ist 21 °C, begrenzt auf den gewäh
 
 Die Glättungszeit ist eine Zeitkonstante für die Gewichtung neuer Messwerte, keine feste Wartezeit. 0 schaltet die Glättung aus. Bei einer neuen Temperaturquelle und nach Steuerungspause, Sommerbetrieb oder ausgeschalteter Zone wird mit einem frischen Wert begonnen. Die Startwerte für Glättung, Hysterese und 60/30-Minuten-Mindestzeiten bleiben gemeinsam anhand späterer Messkurven abzustimmen.
 
+Manueller Offset und Rückfalloffset beziehen sich auf die gespeicherte ursprüngliche ST1820-Basis. 0 stellt diese Basis wieder her. Aktive Regelung überträgt die Korrektur im unterstützten Gerätebereich (Softwaregrenze ±5 °C Geräteoffset); außerhalb dieses Bereichs bleibt eine gültige Regeltemperatur verwendbar und der Live-Monitor zeigt die Grenze an. Automatische Geräteanpassungen erfolgen höchstens alle 15 Minuten. Bewusste Änderungen des jeweils wirksamen Offsetparameters warten seit 0.3.0b6 nicht auf diese Frist; eine noch ausstehende frische Temperaturmeldung nach der vorherigen Korrektur wird weiterhin abgewartet. Simulation und Überwachung schreiben keinen Geräteoffset.
+
 ## Meldungsregeln
 
 Jede Regel besitzt Name, Aktivierung, Verzögerung, Zeitbezug, Auslöser und optionale Zonenauswahl. Empfänger und Entwarnung gelten global. Leere Zonenauswahl bedeutet alle Zonen. Null Regeln oder global abgeschaltete Meldungen sind erlaubt. Die Regelung und der Watchdog werden dadurch nicht deaktiviert.

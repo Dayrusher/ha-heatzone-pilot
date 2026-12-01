@@ -488,6 +488,75 @@ class ActiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(engine.controllers["a"].state.temperature.value, 10)
         self.assertEqual(engine.calibrations["a"].status, "device_offset_range")
 
+    async def test_manual_offset_can_change_from_minus_five_to_plus_five_and_zero(self):
+        fake, engine, runner, _ = self.make(DeviceEmulator(raw=30), manual_offset=-5)
+        await runner.cycle(0)
+        self.assertEqual(fake.offset, -5)
+        for seconds, requested in ((30, 5), (60, 0), (90, -2)):
+            with self.subTest(offset=requested):
+                fake.advance(30)
+                engine.put_zone({**engine.zones["a"].to_dict(), "manual_offset": requested})
+                await runner.cycle(seconds)
+                self.assertEqual(fake.offset, requested)
+                self.assertEqual(engine.calibrations["a"].baseline, 0)
+                fake.advance(1)
+                await runner.cycle(seconds + 1)
+                self.assertEqual(engine.controllers["a"].state.temperature.value, 30 + requested)
+        self.assertEqual(sum(m == "Service.SetConfig" for _, m, _ in fake.calls), 4)
+
+    async def test_manual_edit_waits_for_fresh_report_then_applies_without_cooldown(self):
+        fake, engine, runner, _ = self.make(DeviceEmulator(raw=30), manual_offset=-5)
+        await runner.cycle(0)
+        engine.put_zone({**engine.zones["a"].to_dict(), "manual_offset": 5})
+        await runner.cycle(1)  # old uncorrected report, config ACK only
+        self.assertEqual(fake.offset, -5)
+        self.assertEqual(engine.controllers["a"].state.temperature.value, 35)
+        fake.advance(2)
+        await runner.cycle(2)
+        self.assertEqual(fake.offset, 5)
+        # Still the previous report during the second config ACK: no double correction.
+        await runner.cycle(3)
+        self.assertEqual(engine.controllers["a"].state.temperature.value, 35)
+        fake.advance(2)
+        await runner.cycle(4)
+        self.assertEqual(engine.controllers["a"].state.temperature.value, 35)
+
+    async def test_manual_edits_keep_original_baseline_with_celsius_and_fahrenheit_display(self):
+        for unit in ("C", "F"):
+            with self.subTest(unit=unit):
+                fake, engine, runner, _ = self.make(
+                    DeviceEmulator(raw=30, offset=1, unit=unit), manual_offset=-4
+                )
+                await runner.cycle(0)
+                self.assertEqual(fake.offset, -3)
+                for seconds, requested in ((30, 4), (60, 0)):
+                    fake.advance(30)
+                    engine.put_zone({**engine.zones["a"].to_dict(), "manual_offset": requested})
+                    await runner.cycle(seconds)
+                    self.assertEqual(fake.offset, 1 + requested)
+                saved = json.loads(json.dumps(engine.export()))
+                self.assertEqual(saved["calibrations"]["a"]["baseline"], 1)
+                self.assertNotIn("last_settings", saved["calibrations"]["a"])
+
+    async def test_fallback_offset_edit_bypasses_cooldown_but_rename_does_not(self):
+        fake, engine, runner, _ = self.make(
+            DeviceEmulator(raw=30),
+            temperature_mode="references",
+            references=["sensor.ref"],
+            fallback_offset=-5,
+        )
+        await runner.cycle(0)
+        fake.advance(30)
+        engine.put_zone({**engine.zones["a"].to_dict(), "fallback_offset": 0})
+        await runner.cycle(30)
+        self.assertEqual(fake.offset, 0)
+        fake.advance(30)
+        fake.references = {"sensor.ref": 28}
+        engine.put_zone({**engine.zones["a"].to_dict(), "name": "Renamed"})
+        await runner.cycle(60)
+        self.assertEqual(fake.offset, 0)
+        self.assertEqual(engine.calibrations["a"].status, "offset_rate_limited")
+
     async def test_unreachable_actor_does_not_publish_successful_shutdown(self):
         fake, engine, runner, _ = self.make()
         await runner.cycle(0)

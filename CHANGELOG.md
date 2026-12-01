@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0b6 — 01.12.2026
+
+- Bewusste Änderungen des manuellen ST1820-Offsets oder Rückfalloffsets umgehen die 15-Minuten-Frist für automatische Displaykorrekturen. Auch Zurücksetzen auf 0 wird übertragen, statt zunächst nur in HeatZone Pilot zu wirken.
+- Eine noch ausstehende Temperaturmeldung nach der vorherigen Korrektur wird weiterhin abgewartet, damit alte Messwerte nicht mit einem neuen Geräteoffset doppelt korrigiert werden.
+- Automatische Referenzanpassungen bleiben begrenzt; bloßes Speichern oder Umbenennen löst keine zusätzliche Freigabe aus. Gerätebasis, Wertebereich und Rückleseprüfung bleiben erhalten.
+- Regressionstests für −5 → +5 → 0, verzögerte Meldungen, Celsius/Fahrenheit, Rückfalloffset und den HA-Speicherbefehl. Hilfetext zur tatsächlich aktiven Gerätekorrektur berichtigt.
+
 ## 0.3.0b5 — 30.11.2026
 
 - Persistente Rückstelltimer für Shelly-RPC-Ausgänge: NC `auto_off`, NO `auto_on`, passend zur Heizfreigabe. Der einmalige Schalt-Timer bleibt für bestätigte Erneuerungen erhalten.

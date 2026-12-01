@@ -68,6 +68,23 @@ class SetpointTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.climate.native_target_temperature, 22)
         self.assertEqual(sum(m == "Number.Set" for _, m, _ in self.fake.calls), 1)
 
+    async def test_save_zone_applies_repeated_manual_offsets_without_fifteen_minute_wait(self):
+        engine = self.manager.engine
+        await self.manager.async_command("summer", {"value": True}, engine.revision)
+        self.fake.raw = 30
+        self.fake.advance(1)
+        await self.manager.async_tick()
+        with patch.object(self.manager.adapter, "validate"):
+            for requested in (-5, 5, 0):
+                self.fake.advance(1)
+                await self.manager.async_command(
+                    "save_zone", {**engine.zones["a"].to_dict(), "manual_offset": requested}, engine.revision
+                )
+                self.assertEqual(self.fake.offset, requested)
+                self.assertEqual(engine.controllers["a"].state.temperature.value, 30 + requested)
+        self.assertEqual(sum(m == "Service.SetConfig" for _, m, _ in self.fake.calls), 3)
+        self.assertFalse(self.fake.relay)
+
     async def test_deadline_starts_at_command_even_when_previous_tick_is_old(self):
         self.fake.drop_target = True
         clock = Mock(return_value=129)

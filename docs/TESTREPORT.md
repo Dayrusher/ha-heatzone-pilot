@@ -1,8 +1,10 @@
-# Prüfprotokoll — HeatZone Pilot 0.3.0b5
+# Prüfprotokoll — HeatZone Pilot 0.3.0b6
 
-Stand: 30.11.2026. Ergebnis: aktiver Steuerungs- und Geräteprotokollpfad mit emulierten Geräten geprüft; kurze reale Timer-/Neustarttests am Gen4 sowie KVS-Prüfung am ST1820 nach ausdrücklicher Freigabe. Die Teständerungen wurden zurückgesetzt. Keine Installation dieser Version auf dem persönlichen Home Assistant und keine vollständige Hardwareabnahme.
+Stand: 01.12.2026. Ergebnis: aktiver Steuerungs- und Geräteprotokollpfad mit emulierten Geräten geprüft; kurze reale Timer-/Neustarttests am Gen4 sowie KVS-Prüfung am ST1820 vom 30.11.2026 nach ausdrücklicher Freigabe. Die damaligen Teständerungen wurden zurückgesetzt. Die Offsetverzögerung am 01.12. wurde nur lesend bestätigt. Keine Installation dieser Version auf dem persönlichen Home Assistant und keine vollständige Hardwareabnahme.
 
 ## Automatisierte Prüfungen
+
+Neu in 0.3.0b6: Vier zusätzliche Geräteprotokolltests prüfen wiederholte manuelle Änderungen −5 → +5 → 0 innerhalb weniger Sekunden, Abwarten alter Temperaturberichte ohne doppelte Korrektur, Celsius/Fahrenheit mit unveränderter ursprünglicher Basis und Rückfalloffsetänderungen ohne Aufheben der automatischen Begrenzung durch Umbenennen. Ein zusätzlicher HA-Manager-Test durchläuft denselben `save_zone`-Befehl wie die Bedienoberfläche mit emuliertem Gerät. Die Tests für den schnellen Wechsel scheiterten vor der Korrektur reproduzierbar an der 15-Minuten-Frist.
 
 Neu in 0.3.0b5: Die Emulation bildet den beobachteten Software-Neustart mit erhaltenem Relaiszustand und verlorenem Einmal-Timer nach. Tests prüfen die selbstständige NC-/NO-Rückstellung durch einen neu beginnenden persistenten Timer, unveränderte Konfiguration ohne erneutes Schreiben, Änderung der Freigabedauer, Abbruch ohne späteres Wiederöffnen, Firmware-Ablehnung gepunkteter KVS-Schlüssel, Übernahme einer älteren Basis ohne Verwendung bereits korrigierter Werte und beschädigte Anker ohne Überschreiben. Der HA-Vertrag prüft zusätzlich zulässige eigene KVS-Schlüssel und ausschließlich lesenden Altzugriff; der Mehrkanaltest bestätigt die Timerkonfiguration am ausgewählten Kanal.
 
@@ -10,21 +12,21 @@ Neu in 0.3.0b4 geprüft: fünf zusätzliche native Entitäten, gültiger Referen
 
 | Prüfung | Umgebung | Ergebnis |
 | --- | --- | --- |
-| Fachlogik, Ausfall-/Grenzfälle, Simulator, Geräteprotokoll und Paketierung | Python 3.12.14, unittest | 129 bestanden |
-| Isolierte HA-Adapter-Vertragstests | Python 3.14.2, HA Core 2026.11.3, unittest | 43 bestanden |
+| Fachlogik, Ausfall-/Grenzfälle, Simulator, Geräteprotokoll und Paketierung | Python 3.12.14, unittest | 133 bestanden |
+| Isolierte HA-Adapter-Vertragstests | Python 3.14.2, HA Core 2026.11.3, unittest | 44 bestanden |
 | Frontendmodell, Texte, aktive/passive Bedienrechte und Basis-Rendering | Node, node:test | 25 bestanden |
 | Echter Core, installiertes ZIP, HTTP-/WebSocket-/Entitätslebenszyklus | Python 3.14.2, HA Core 2026.11.3, Windows, Loopback | Erstinstallation und separater Neustart bestanden |
 | Python-Lint und Format | Ruff 0.17.6 | bestanden |
 | JavaScript-/CSS-Format | Prettier 3.7.4 | bestanden |
 | Python-Syntax | compileall | bestanden |
 
-Insgesamt 197 Einzeltests und zwei zusätzliche Core-Systemabläufe bestanden. Der aktive Pfad ist kein bloßer deaktivierter Platzhalter mehr: derselbe ActiveRunner und derselbe ShellyProtocol werden vom HA-Manager verwendet und von den Tests über eine unabhängige RPC-Geräteemulation ausgeführt.
+Insgesamt 202 Einzeltests und zwei zusätzliche Core-Systemabläufe bestanden. Der aktive Pfad ist kein bloßer deaktivierter Platzhalter mehr: derselbe ActiveRunner und derselbe ShellyProtocol werden vom HA-Manager verwendet und von den Tests über eine unabhängige RPC-Geräteemulation ausgeführt.
 
 ## Geprüfte Geräteabläufe
 
 Seit 0.3.0b3: verzögerte Sollwert-Bestätigung ohne Echo, frischer Wandwert vor dem Schreiben, fehlende Bestätigung mit anhaltender Fehleranzeige, Übernahme abweichender Wandwerte und Abbruch ohne Nachholen nach Verbindungsverlust. Die HA-Tests prüfen beide Richtungen über dieselbe native Climate-Entität, die separat sichtbare Anforderung, den Fristbeginn bei altem regulärem Prüflauf, sofortige Fehlerveröffentlichung, Ereignisbündelung und Abbau des Zusatz-Timers. Eine weitere Prüfung verwendet den echten HA-Timer und bestätigt ohne regulären 30-Sekunden-Prüflauf.
 
-37 der Python-Tests prüfen das Geräteprotokoll und aktive Ausführung. Die Emulation implementiert eigene Ausgangszustände, Timer, Gerätezeit, verzögerte Temperaturberichte, Wand-Sollwerte, Konfiguration und KVS. Sie importiert weder Controller noch Home Assistant.
+41 der Python-Tests prüfen das Geräteprotokoll und aktive Ausführung. Die Emulation implementiert eigene Ausgangszustände, Timer, Gerätezeit, verzögerte Temperaturberichte, Wand-Sollwerte, Konfiguration und KVS. Sie importiert weder Controller noch Home Assistant.
 
 - NC und NO: korrekter Relaiszustand, lokale Freigabe und selbstständiger modellierter Ablauf ohne weiteren Controlleraufruf.
 - Verlängerung desselben Ausgangszustands ohne zusätzlichen Relaiswechsel; Schließen und bestätigtes Löschen eines Flip-back-Timers.
@@ -64,7 +66,7 @@ Grenzen: Shelly, Bluetooth und Hardwareerkennung werden im minimalen Core-Test a
 
 Der reproduzierbare Test `python tools/run_scenarios.py --output testlauf.json` verarbeitet sieben virtuelle Zonen über sieben simulierte Tage in Minutenschritten: 70.567 Zonenbewertungen, NC/NO, Referenz- und ST1820-Betrieb, veraltete Meldungen, Temperatur-/Aktorausfälle, 30 Stunden Steuerungspause, Sommerbetrieb, deaktivierte Zone und ein Neustart. Die geprüften Invarianten bestanden. Dieser lange Test betrifft die Fachlogik; er ist kein siebentägiger Hardwarelauf und kein validiertes thermisches Gebäudemodell.
 
-Coverage 7.18.0 misst 93 % Anweisungsabdeckung über core.py, engine.py, notifications.py, synchronization.py, hardware.py, active.py und statistics.py zusammen (982 Anweisungen). Diese Zahl gilt ausschließlich für diese HA-unabhängigen Module. Die HA-Adapter und das Frontend sind darin nicht enthalten.
+Coverage 7.18.0 misst 93 % Anweisungsabdeckung über core.py, engine.py, notifications.py, synchronization.py, hardware.py, active.py und statistics.py zusammen (986 Anweisungen). Diese Zahl gilt ausschließlich für diese HA-unabhängigen Module. Die HA-Adapter und das Frontend sind darin nicht enthalten.
 
 ## Oberfläche
 

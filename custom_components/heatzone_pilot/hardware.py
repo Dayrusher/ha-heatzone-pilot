@@ -230,10 +230,15 @@ class Calibration:
     expected_offset: float | None = None
     last_write: float | None = None
     status: str = "initializing"
+    last_settings: tuple[str, float] | None = None
 
     def export(self):
         # No measured temperatures, wall clock deadlines or raw samples saved.
-        return {key: value for key, value in asdict(self).items() if key not in ("last_write", "status")}
+        return {
+            key: value
+            for key, value in asdict(self).items()
+            if key not in ("last_write", "status", "last_settings")
+        }
 
     @classmethod
     def restore(cls, data):
@@ -292,6 +297,15 @@ class Calibration:
     def desired_offset(self, config, reading, reference_mean, now):
         if self.pending_stamp is not None:
             return None
+        settings = (
+            config.temperature_mode,
+            config.fallback_offset if config.temperature_mode == "references" else config.manual_offset,
+        )
+        # Deliberate user edits must not wait behind automatic reference drift.
+        # Keep the previous settings until any pending sensor report is fresh,
+        # so a rapid edit still takes effect once it can be applied safely.
+        user_edit = self.last_settings is not None and settings != self.last_settings
+        self.last_settings = settings
         raw = reading["temperature"] - reading["offset"]
         desired = (
             reference_mean - raw
@@ -305,7 +319,7 @@ class Calibration:
             return None
         if abs(desired - reading["offset"]) < 0.099:
             return None
-        if self.last_write is not None and now - self.last_write < 900:
+        if self.last_write is not None and now - self.last_write < 900 and not user_edit:
             self.status = "offset_rate_limited"
             return None
         return desired
