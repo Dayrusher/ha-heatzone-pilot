@@ -13,6 +13,7 @@ import {
 
 globalThis.HTMLElement = class {};
 globalThis.customElements = { get: () => true };
+globalThis.requestAnimationFrame = () => {};
 const { HeatZonePilotPanel } =
   await import("../custom_components/heatzone_pilot/frontend/panel.js");
 
@@ -36,12 +37,152 @@ function panel(mode) {
           target: 21,
           reason: "heating",
           opened: true,
+          enabled: true,
         },
       },
     ],
   };
   return instance;
 }
+
+const clickAction = (view, action) =>
+  view._click({
+    target: { closest: () => ({ disabled: false, dataset: { action } }) },
+  });
+
+test("zone power switch is available on both card pages and read-only in monitoring", () => {
+  for (const mode of ["simulation", "monitor", "control"]) {
+    for (const page of ["overview", "zones"]) {
+      const view = panel(mode);
+      view._page = page;
+      const zone = view._state.zones[0];
+      let html = view._zoneCard(zone);
+      let button = html.match(/<button[^>]*data-action="enable:a"[^>]*>/)[0];
+      assert.match(button, /role="switch"/);
+      assert.match(button, /aria-checked="true"/);
+      assert.equal(button.includes("disabled"), mode === "monitor");
+      assert.equal((html.match(/data-action="enable:a"/g) || []).length, 1);
+      zone.state.enabled = false;
+      html = view._zoneCard(zone);
+      button = html.match(/<button[^>]*data-action="enable:a"[^>]*>/)[0];
+      assert.match(button, /aria-checked="false"/);
+    }
+  }
+});
+
+test("edit warning remains for fifteen seconds despite automatic refresh", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  const view = panel("control");
+  view._hass = { callWS: async () => view._state };
+  await clickAction(view, "edit:a");
+  assert.equal(view._dialog, null);
+  for (const elapsed of [5000, 5000, 4999]) {
+    t.mock.timers.tick(elapsed);
+    await view._request("get");
+    assert.equal(view._error, TEXT.de.editDisabled);
+  }
+  t.mock.timers.tick(1);
+  assert.equal(view._error, "");
+});
+
+test("server-side edit rejection also survives refresh for fifteen seconds", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  const view = panel("control");
+  view._hass = {
+    callWS: async () => {
+      throw new Error("disable_zone_before_edit");
+    },
+  };
+  await view._request("save_zone", {});
+  view._hass.callWS = async () => view._state;
+  t.mock.timers.tick(14999);
+  await view._request("get");
+  assert.equal(view._error, errorText("disable_zone_before_edit", "de"));
+  t.mock.timers.tick(1);
+  assert.equal(view._error, "");
+});
+
+test("an old warning timeout cannot clear a new connection error and unload cancels it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  const view = panel("control");
+  await clickAction(view, "edit:a");
+  t.mock.timers.tick(10000);
+  view._hass = {
+    callWS: async () => {
+      throw new Error("device_command_failed");
+    },
+  };
+  await view._request("get");
+  const failure = view._error;
+  assert.equal(failure, errorText("device_command_failed", "de"));
+  t.mock.timers.tick(5000);
+  assert.equal(view._error, failure);
+  await clickAction(view, "edit:a");
+  view.disconnectedCallback();
+  assert.equal(view._errorTimer, null);
+  assert.equal(view._error, "");
+  t.mock.timers.tick(15000);
+  assert.equal(view._error, "");
+});
+
+test("card switch waits for feedback, then allows editing a closed zone", async () => {
+  const view = panel("control");
+  view._state.revision = 42;
+  const messages = [];
+  let resolve;
+  view._hass = {
+    callWS: (message) => {
+      messages.push(message);
+      return new Promise((done) => {
+        resolve = done;
+      });
+    },
+  };
+  const switching = clickAction(view, "enable:a");
+  assert.equal(view._state.zones[0].state.enabled, true);
+  assert.equal(view._pendingZone, "a");
+  assert.match(view.shadowRoot.innerHTML, /Schaltet/);
+  assert.deepEqual(messages[0], {
+    type: "heatzone_pilot/request",
+    action: "enable",
+    payload: { zone_id: "a", value: false },
+    revision: 42,
+  });
+  await clickAction(view, "enable:a");
+  assert.equal(messages.length, 1);
+  const response = structuredClone(view._state);
+  response.zones[0].state.enabled = false;
+  response.zones[0].state.opened = false;
+  response.zones[0].state.reason = "disabled";
+  response.revision++;
+  resolve(response);
+  await switching;
+  assert.equal(view._pendingZone, null);
+  await clickAction(view, "edit:a");
+  assert.equal(view._dialog.kind, "wizard");
+  assert.equal(view._dialog.revision, 43);
+});
+
+test("an OFF preference with open or unknown output still blocks editing", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  for (const opened of [true, null]) {
+    const view = panel("control");
+    view._state.zones[0].state.enabled = false;
+    view._state.zones[0].state.opened = opened;
+    await clickAction(view, "edit:a");
+    assert.equal(view._dialog, null);
+    assert.equal(view._error, TEXT.de.editDisabled);
+    view._clearError();
+  }
+  const passive = panel("monitor");
+  passive._hass = {
+    callWS: () => {
+      throw new Error("Unexpected passive write");
+    },
+  };
+  await clickAction(passive, "enable:a");
+  assert.equal(passive._state.zones[0].state.enabled, true);
+});
 
 test("pending and failed setpoints remain separate from the confirmed temperature", () => {
   const view = panel("control");

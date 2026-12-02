@@ -278,6 +278,8 @@ export const TEXT = {
     relay: "Relais",
     on: "EIN",
     off: "AUS",
+    zonePower: "Zone ein- oder ausschalten",
+    switching: "Schaltet …",
     temperature: "Temperatur",
     wizard: "Einrichtungsassistent",
     name: "Name",
@@ -426,7 +428,8 @@ export const TEXT = {
       "Verbindung fehlgeschlagen. Die vorhandene Anzeige kann veraltet sein.",
     retry: "Erneut versuchen",
     loading: "HeatZone Pilot wird geladen …",
-    editDisabled: "Schalte die Zone vor einer Änderung oder dem Entfernen aus.",
+    editDisabled:
+      "Schalte die Zone vor dem Bearbeiten oder Entfernen aus und warte auf die bestätigte Schließung.",
     failed: "Aktion fehlgeschlagen",
     removeConfirm:
       "Zone wirklich entfernen? Die Konfiguration wird gelöscht; Geräte werden nicht verändert.",
@@ -474,6 +477,8 @@ export const TEXT = {
     relay: "Relay",
     on: "ON",
     off: "OFF",
+    zonePower: "Enable or disable zone",
+    switching: "Switching …",
     temperature: "Temperature",
     wizard: "Setup wizard",
     name: "Name",
@@ -621,7 +626,8 @@ export const TEXT = {
       "Connection failed. The displayed data may be out of date.",
     retry: "Retry",
     loading: "Loading HeatZone Pilot …",
-    editDisabled: "Switch the zone off before changing or removing it.",
+    editDisabled:
+      "Switch the zone off before editing or removing it and wait for confirmed closure.",
     failed: "Action failed",
     removeConfirm:
       "Remove this zone? Its configuration will be deleted; devices will not be changed.",

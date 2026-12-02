@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0b7 — 2 December 2026
+
+- Keep the edit/remove warning visible for 15 seconds across automatic refreshes, including a server-side rejection. Explicit user actions can resolve or dismiss it; an old timeout cannot hide a newer error.
+- Add an accessible per-zone ON/OFF switch directly to cards in Overview and Zones. Show pending feedback without optimistically changing the state; monitoring remains read only.
+- Keep editing blocked while the output is open or unknown, even when the zone's OFF preference has already been saved. A failed closure must not unlock editing.
+- English/German labels, keyboard/touch controls, and regression coverage for refresh timing, repeated clicks, passive mode, and confirmed closure.
+
 ## 0.3.0b6 — 1 December 2026
 
 - Deliberate manual/fallback ST1820 offset edits bypass the 15-minute automatic correction interval, including reset to zero.

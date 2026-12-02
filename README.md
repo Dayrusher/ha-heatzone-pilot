@@ -2,13 +2,14 @@
 
 **Room-by-room underfloor heating control for Home Assistant**, using an ST1820 wall thermostat, a suitable Home Assistant switch actuator, and optional reference temperature sensors. Shelly 1 Gen4 is supported through the official Shelly integration; power metering is optional.
 
-**Current public beta: [0.3.0b6](https://github.com/Dayrusher/ha-heatzone-pilot/releases/tag/v0.3.0b6). Tested compatibility target: Home Assistant Core 2026.11.3.** For beta downloads, open [Releases](https://github.com/Dayrusher/ha-heatzone-pilot/releases) and enable prereleases in HACS.
+**Current public beta: [0.3.0b7](https://github.com/Dayrusher/ha-heatzone-pilot/releases/tag/v0.3.0b7). Tested compatibility target: Home Assistant Core 2026.11.3.** For beta downloads, open [Releases](https://github.com/Dayrusher/ha-heatzone-pilot/releases) and enable prereleases in HACS.
 
 The interface supports English and German. Public documentation, contribution forms, and release descriptions are maintained in English.
 
 ## Features
 
 - An empty, five-step setup wizard with dynamic zones and optional floor/group names.
+- Per-zone ON/OFF switches directly on Overview and Zones cards, with confirmed closure before editing and a readable 15-second warning when editing is blocked.
 - Normally closed (NC) and normally open (NO) actuators. Valve state is inferred from relay state and polarity; there is no physical valve-position measurement.
 - Manual temperature correction or the average of valid reference sensors. If all references fail, a valid ST1820 reading remains usable, with an optional fallback offset. This produces information, not a temperature alarm. A temperature alarm requires the loss of every valid temperature source.
 - Hysteresis, adjustable temperature smoothing, and configurable minimum open/closed times. The 60/30-minute defaults are experimental starting values, to be tuned together using actual heating curves. Summer mode and switching a zone off close it immediately.
@@ -75,7 +76,7 @@ Opening and renewal use the same relay state with `toggle_after`; renewal does n
 
 ## Validation status
 
-Version 0.3.0b6 passed **202 automated tests** and two additional isolated HA Core system scenarios. These cover domain logic, emulated device RPC, HA adapters, frontend behavior, and the installed ZIP through real HTTP/WebSocket/Recorder interfaces. [GitHub Actions](https://github.com/Dayrusher/ha-heatzone-pilot/actions) provides the published validation results, including HACS and Hassfest.
+Version 0.3.0b7 passed **209 automated tests** and two additional isolated HA Core system scenarios. These cover domain logic, emulated device RPC, HA adapters, frontend behavior, and the installed ZIP through real HTTP/WebSocket/Recorder interfaces. [GitHub Actions](https://github.com/Dayrusher/ha-heatzone-pilot/actions) provides the published validation results, including HACS and Hassfest.
 
 Short real Gen4 timer/reboot tests and ST1820 KVS checks are documented separately. The user confirmed relay switching and bidirectional setpoint synchronization. The 0.3.0b6 manual-offset fix has software coverage; its final physical display check remains open. This is a public beta with a [specific hardware test plan](docs/HARDWARE-TESTPLAN.md), not a claim that every installation, firmware, or newer HA version has been validated.
 
@@ -106,8 +107,8 @@ For isolated Core tests, also install `home-assistant-frontend==20261028.8` and 
 
 ```sh
 python tools/package_release.py --output build
-python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.3.0b6-Integration.zip --config hzp-system-test --report build/core-initial.json
-python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.3.0b6-Integration.zip --config hzp-system-test --phase restart --report build/core-restart.json
+python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.3.0b7-Integration.zip --config hzp-system-test --report build/core-initial.json
+python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.3.0b7-Integration.zip --config hzp-system-test --phase restart --report build/core-restart.json
 ```
 
 The first phase needs an unused `hzp-system-*` directory; restart uses the same directory. The server binds only to `127.0.0.1:7183` and stops after the scenario. The real Shelly stack and external discovery are not started. The Windows test launcher is not a claim of supported production HA installation on Windows. Packaging excludes internal notes, personal configuration, downloaded dependencies, runtimes, and caches.

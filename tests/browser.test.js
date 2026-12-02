@@ -180,6 +180,8 @@ test(
       structuredClone,
       setInterval: () => 0,
       clearInterval() {},
+      setTimeout: () => 0,
+      clearTimeout() {},
       requestAnimationFrame() {},
       fetch() {
         throw new Error("Network request attempted");

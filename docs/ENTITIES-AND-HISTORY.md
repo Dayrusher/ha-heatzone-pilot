@@ -1,5 +1,11 @@
 # Entities and history
 
+## Zone card controls
+
+From 0.3.0b7, Overview and Zones show an ON/OFF switch beside each card's NC/NO indicator. It controls whether that zone may regulate; ON does not mean the valve is currently open. Switching OFF requests immediate closure without waiting for the normal minimum open time. Pending feedback is shown, duplicate requests are blocked, and monitoring disables the switch. Editing/removal remains blocked until the output is confirmed closed, including when an OFF preference is already stored but closure failed or is unknown.
+
+The edit/remove warning remains visible for 15 seconds across automatic refreshes. An explicit successful action or dismissal can resolve it earlier. A new error replaces the old notice without being cleared by its old timer.
+
 ## Additional entities per zone
 
 | Entity | Type | Meaning |

@@ -1,20 +1,26 @@
-# Test report — HeatZone Pilot 0.3.0b6
+# Test report — HeatZone Pilot 0.3.0b7
 
-Status: 1 December 2026. The active protocol path is implemented and tested with independent device emulation. Authorized short Gen4 timer/reboot and ST1820 KVS tests took place on 30 November; settings were restored afterward. The 1 December offset-delay investigation was read only. Version 0.3.0b6 was not installed automatically into the user's HA. Full hardware acceptance is not claimed.
+Status: 2 December 2026. The active protocol path is implemented and tested with independent device emulation. Authorized short Gen4 timer/reboot and ST1820 KVS tests took place on 30 November; settings were restored afterward. The 1 December offset-delay investigation was read only. The 0.3.0b7 card/timing checks used only the local virtual browser demo; personal HA and devices were not changed. Full hardware acceptance is not claimed.
 
 ## Automated results
 
 | Check | Environment | Result |
 | --- | --- | --- |
-| Domain logic, failures/boundaries, simulator, protocol, packaging | Python 3.12.14, unittest | 133 passed |
-| Isolated HA adapter contracts | Python 3.14.2, HA Core 2026.11.3 | 44 passed |
-| Frontend, history, browser simulator | Node, node:test | 25 passed |
+| Domain logic, failures/boundaries, simulator, protocol, packaging | Python 3.12.16, unittest | 133 passed |
+| Isolated HA adapter contracts | Python 3.14.2, HA Core 2026.11.3 | 45 passed |
+| Frontend, history, browser simulator | Node, node:test | 31 passed |
 | Installed ZIP, real HTTP/WebSocket/Recorder/entity lifecycle | Isolated HA Core 2026.11.3 and frontend 20261028.8, loopback | Initial startup and separate-process restart passed |
 | Python lint/format | Ruff 0.17.6 | Passed |
 | JavaScript/CSS format | Prettier 3.7.4 | Passed |
 | Python syntax | compileall | Passed |
 
-Total: **202 individual tests plus two Core system scenarios**. The production manager uses the same ActiveRunner/ShellyProtocol exercised by emulated-device tests. Published commit results, including HACS and Hassfest, are available in [GitHub Actions](https://github.com/Dayrusher/ha-heatzone-pilot/actions).
+Total: **209 individual tests plus two Core system scenarios**. The production manager uses the same ActiveRunner/ShellyProtocol exercised by emulated-device tests. Published commit results, including HACS and Hassfest, are available in [GitHub Actions](https://github.com/Dayrusher/ha-heatzone-pilot/actions).
+
+## Card controls and message timing in 0.3.0b7
+
+Six additional frontend tests verify the power switch in Overview/Zones, disabled monitoring controls, pending feedback without optimistic state, duplicate-click suppression, the edit warning surviving refresh for 15 seconds, server-side rejection timing, replacement errors, timer cleanup, and open/unknown output blocking editing despite an OFF preference. One additional HA manager test verifies that failed closure keeps the edit guard and that reconnection/confirmed closure permits saving.
+
+The standalone browser was also operated through its visible UI: a virtual NC zone with a 60-minute minimum open time was heated, editing produced the warning across background refresh, the notice expired on its 15-second timer, the card switch closed immediately at unchanged simulation time, and the wizard opened after closure. Both card pages, light/dark appearance, Space-key switching, and English/German labels were checked. This is a local simulation test, not a physical switching or mobile acceptance test.
 
 ## Device protocol coverage
 
@@ -32,7 +38,7 @@ Version 0.3.0b6 added four protocol tests for rapid −5 → +5 → 0 manual edi
 
 ## HA adapter contracts
 
-The 44 adapter tests use real Core classes for configuration flow, entities, storage, and WebSockets. External I/O/registries are isolated at their boundaries. Coverage includes admin requirements, stale revision rejection, validation, lifecycle/startup failure cleanup, asset registration, passive write locks, real Store round trips, no restored open output/deadline, and cleanup of tasks queued during an in-flight shutdown.
+The 45 adapter tests use real Core classes for configuration flow, entities, storage, and WebSockets. External I/O/registries are isolated at their boundaries. Coverage includes admin requirements, stale revision rejection, validation, lifecycle/startup failure cleanup, asset registration, passive write locks, real Store round trips, no restored open output/deadline, and cleanup of tasks queued during an in-flight shutdown.
 
 They also check empty active setup without device calls, reuse of the official Shelly connection, rejection of foreign RPC/keys/unavailable entities, generic HA switches with delayed state feedback, local-timeout disclosure, correct Shelly channel binding, and command recovery. Setpoint tests include real HA timer scheduling without waiting for the normal 30-second tick.
 

@@ -169,7 +169,25 @@ export class HeatZonePilotPanel extends HTMLElement {
   }
   disconnectedCallback() {
     clearInterval(this._timer);
+    this._clearError();
     this._historySequence++;
+  }
+  _clearError() {
+    clearTimeout(this._errorTimer);
+    this._errorTimer = null;
+    this._errorUntil = 0;
+    this._error = "";
+  }
+  _showError(message, timeout = 0) {
+    this._clearError();
+    this._error = message;
+    if (timeout) {
+      this._errorUntil = Date.now() + timeout;
+      this._errorTimer = setTimeout(() => {
+        this._clearError();
+        if (this.isConnected) this._render();
+      }, timeout);
+    }
   }
   t(key) {
     return TEXT[this._lang][key] ?? key;
@@ -193,11 +211,19 @@ export class HeatZonePilotPanel extends HTMLElement {
       const msg = { type: "heatzone_pilot/request", action, payload };
       if (action !== "get") msg.revision = revision;
       this._state = await this._hass.callWS(msg);
-      this._error = "";
+      if (
+        action !== "get" ||
+        !this._errorUntil ||
+        Date.now() >= this._errorUntil
+      )
+        this._clearError();
       return true;
     } catch (err) {
       const message = String(err?.message ?? err?.error?.message ?? err);
-      this._error = errorText(message, this._lang);
+      this._showError(
+        errorText(message, this._lang),
+        /disable_zone_before_(?:edit|delete)/.test(message) ? 15000 : 0,
+      );
       return false;
     } finally {
       this._busy = false;
@@ -277,7 +303,7 @@ export class HeatZonePilotPanel extends HTMLElement {
     const c = z.config,
       s = z.state,
       sim = this._state.controls_allowed;
-    return `<article class="card zone-card ${s.opened ? "heating" : ""}"><div class="card-top"><h3>${esc(c.name)}</h3><span class="polarity">${esc(c.polarity)}</span></div>
+    return `<article class="card zone-card ${s.opened ? "heating" : ""}"><div class="card-top"><h3>${esc(c.name)}</h3><div class="zone-controls"><span class="polarity">${esc(c.polarity)}</span><button type="button" class="zone-power ${s.enabled ? "is-on" : ""}" data-action="enable:${esc(c.id)}" role="switch" aria-checked="${!!s.enabled}" aria-label="${esc(`${c.name}: ${this.t("zonePower")}`)}" aria-busy="${this._pendingZone === c.id}" ${!sim || this._busy || this._pendingZone === c.id ? "disabled" : ""}><span class="switch-track" aria-hidden="true"><span></span></span><span>${esc(this.t(this._pendingZone === c.id ? "switching" : s.enabled ? "on" : "off"))}</span></button></div></div>
       <div class="temp">${temperature(s.temperature.value)}</div><div class="source">${esc(this.l(s.temperature.source))}</div>
       <div class="setpoint"><span>${esc(this.t("target"))}</span><strong>${temperature(s.target)}</strong></div>
       ${z.sync?.pending != null ? `<div class="inline-note" role="status">${esc(this.t("pendingTarget"))}: ${temperature(z.sync.pending)}</div>` : ""}
@@ -285,7 +311,7 @@ export class HeatZonePilotPanel extends HTMLElement {
       <div class="state"><span class="dot ${s.opened ? "warm" : ""}"></span>${esc(this.l(s.reason))}</div>
       ${s.temperature.issue ? `<div class="inline-note ${s.temperature.severity === "alarm" ? "alarm" : ""}">${esc(this.l(s.temperature.issue))}</div>` : ""}
       <div class="card-actions">${this._button(`target:${c.id}`, this.t("target"), !sim ? "disabled" : "")}${this._button(`edit:${c.id}`, this.t("edit"))}${this._button(`live:${c.id}`, this.t("live"))}</div>
-      ${this._page === "zones" ? `<div class="card-actions">${this._button(`enable:${c.id}`, this.t(s.enabled ? "off" : "on"), !sim ? "disabled" : "")}${this._button(`delete:${c.id}`, this.t("remove"), 'class="danger"')}</div>` : ""}</article>`;
+      ${this._page === "zones" ? `<div class="card-actions">${this._button(`delete:${c.id}`, this.t("remove"), 'class="danger"')}</div>` : ""}</article>`;
   }
   _zonePicker() {
     return this._select(
@@ -760,7 +786,7 @@ export class HeatZonePilotPanel extends HTMLElement {
       !this._state.simulation &&
       (!c.thermostat || !c.actuator)
     ) {
-      this._error = this.t("required");
+      this._showError(this.t("required"));
       this._render();
       return false;
     }
@@ -775,7 +801,7 @@ export class HeatZonePilotPanel extends HTMLElement {
               )
             : data.getAll("references");
       if (c.temperature_mode === "references" && !c.references.length) {
-        this._error = this.t("required");
+        this._showError(this.t("required"));
         this._render();
         return false;
       }
@@ -836,7 +862,7 @@ export class HeatZonePilotPanel extends HTMLElement {
   }
   _close() {
     this._dialog = null;
-    this._error = "";
+    this._clearError();
     this._render();
   }
   async _click(event) {
@@ -862,7 +888,7 @@ export class HeatZonePilotPanel extends HTMLElement {
       return;
     }
     if (action === "retry") {
-      this._error = "";
+      this._clearError();
       await this._refresh();
       return;
     }
@@ -877,8 +903,8 @@ export class HeatZonePilotPanel extends HTMLElement {
         action === "add"
           ? null
           : this._state.zones.find((z) => z.config.id === action.slice(5));
-      if (z?.state.opened && this._state.controls_allowed) {
-        this._error = this.t("editDisabled");
+      if (z && z.state.opened !== false && this._state.controls_allowed) {
+        this._showError(this.t("editDisabled"), 15000);
         this._render();
         return;
       }
@@ -891,7 +917,7 @@ export class HeatZonePilotPanel extends HTMLElement {
           ? structuredClone(z.config)
           : { ...DEFAULTS, id: newId(), references: [] },
       };
-      this._error = "";
+      this._clearError();
       this._render();
       return;
     }
@@ -904,7 +930,7 @@ export class HeatZonePilotPanel extends HTMLElement {
     if (action === "wizard:next" || action === "wizard:back") {
       if (!this._collectWizard()) return;
       this._dialog.step += action.endsWith("next") ? 1 : -1;
-      this._error = "";
+      this._clearError();
       this._render();
       return;
     }
@@ -952,8 +978,8 @@ export class HeatZonePilotPanel extends HTMLElement {
     }
     if (action.startsWith("delete:")) {
       const z = this._state.zones.find((z) => z.config.id === action.slice(7));
-      if (z.state.opened && this._state.controls_allowed) {
-        this._error = this.t("editDisabled");
+      if (z.state.opened !== false && this._state.controls_allowed) {
+        this._showError(this.t("editDisabled"), 15000);
         this._render();
         return;
       }
@@ -967,10 +993,18 @@ export class HeatZonePilotPanel extends HTMLElement {
     }
     if (action.startsWith("enable:")) {
       const z = this._state.zones.find((z) => z.config.id === action.slice(7));
-      await this._request("enable", {
-        zone_id: z.config.id,
-        value: !z.state.enabled,
-      });
+      if (!z || !this._state.controls_allowed) return;
+      this._pendingZone = z.config.id;
+      this._render();
+      try {
+        await this._request("enable", {
+          zone_id: z.config.id,
+          value: !z.state.enabled,
+        });
+      } finally {
+        this._pendingZone = null;
+        this._render();
+      }
       return;
     }
     if (action === "summer") {

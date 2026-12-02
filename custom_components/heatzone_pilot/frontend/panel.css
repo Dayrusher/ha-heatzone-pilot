@@ -285,6 +285,51 @@ h3 {
 .card-top h2 {
   margin: 0;
 }
+.zone-card .card-top h3 {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.zone-controls {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 8px;
+}
+.zone-power {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 4px 6px;
+  font-size: 11px;
+  color: var(--hz-muted);
+}
+.zone-power.is-on {
+  color: var(--hz-accent);
+}
+.switch-track {
+  display: inline-flex;
+  align-items: center;
+  width: 32px;
+  height: 18px;
+  padding: 2px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: var(--hz-border);
+}
+.switch-track > span {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--hz-card);
+}
+.zone-power.is-on .switch-track {
+  background: var(--hz-accent);
+}
+.zone-power.is-on .switch-track > span {
+  transform: translateX(14px);
+}
 .temp {
   font-size: 37px;
   font-weight: 500;

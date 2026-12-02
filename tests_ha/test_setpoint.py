@@ -68,6 +68,29 @@ class SetpointTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.climate.native_target_temperature, 22)
         self.assertEqual(sum(m == "Number.Set" for _, m, _ in self.fake.calls), 1)
 
+    async def test_zone_off_closes_before_editing_and_failed_closure_keeps_guard(self):
+        engine = self.manager.engine
+        self.fake.actor_online = False
+        await self.manager.async_command("enable", {"zone_id": "a", "value": False}, engine.revision)
+        self.assertFalse(engine.controllers["a"].state.enabled)
+        self.assertTrue(engine.controllers["a"].state.opened)
+        config = {**engine.zones["a"].to_dict(), "name": "Edited after closure"}
+        with patch.object(self.manager.adapter, "validate"):
+            with self.assertRaisesRegex(
+                contract.engine_module.ValidationError,
+                "disable_zone_before_edit",
+            ):
+                await self.manager.async_command("save_zone", config, engine.revision)
+        self.fake.actor_online = True
+        self.fake.advance(1)
+        await self.manager.async_tick()
+        self.assertFalse(self.fake.relay)
+        self.assertIsNone(self.fake.deadline)
+        self.assertFalse(engine.controllers["a"].state.opened)
+        with patch.object(self.manager.adapter, "validate"):
+            await self.manager.async_command("save_zone", config, engine.revision)
+        self.assertEqual(engine.zones["a"].name, "Edited after closure")
+
     async def test_save_zone_applies_repeated_manual_offsets_without_fifteen_minute_wait(self):
         engine = self.manager.engine
         await self.manager.async_command("summer", {"value": True}, engine.revision)
