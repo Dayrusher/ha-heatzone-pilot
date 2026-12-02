@@ -491,7 +491,7 @@ class SimController {
   }
 }
 export class BrowserSimulator {
-  constructor(version = "0.3.0b7") {
+  constructor(version = "0.3.0b8") {
     this.version = version;
     this.zones = new Map();
     this.summer = false;
@@ -775,11 +775,12 @@ export class BrowserSimulator {
         history: z.history.slice(-240),
       })),
       events: this.events,
-      hardware_checks: Object.fromEntries(
-        ["timer_24h", "timer_renewal", "st1820_offset_display", "restart"].map(
-          (k) => [k, "pending"],
-        ),
-      ),
+      hardware_checks: {
+        timer_24h: "user_confirmed",
+        timer_renewal: "bench_verified",
+        st1820_offset_display: "user_confirmed",
+        restart: "bench_verified",
+      },
       catalog: {
         thermostats: [],
         actuators: [],

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0b8 — 2026-12-02
+
+- Replaced permanently pending hardware placeholders with documented reference-setup results, distinguishing user acceptance from observed bench checks.
+- Recorded accepted 24-hour timer and ST1820 offset/display checks, plus successful real HA and Shelly 1PM Gen3 software-restart recovery.
+- Kept installation-specific acceptance and power-loss/firmware-update tests separate; no control behavior changed.
+
 ## 0.3.0b7 — 2 December 2026
 
 - Keep the edit/remove warning visible for 15 seconds across automatic refreshes, including a server-side rejection. Explicit user actions can resolve or dismiss it; an old timeout cannot hide a newer error.

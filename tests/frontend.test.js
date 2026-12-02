@@ -50,6 +50,34 @@ const clickAction = (view, action) =>
     target: { closest: () => ({ disabled: false, dataset: { action } }) },
   });
 
+test("hardware documentation renders supplied evidence with reference-setup scope in both languages", () => {
+  const view = panel("control");
+  view._state.hardware_checks = {
+    timer_24h: "user_confirmed",
+    timer_renewal: "bench_verified",
+    st1820_offset_display: "user_confirmed",
+    restart: "bench_verified",
+  };
+  for (const lang of ["de", "en"]) {
+    view._lang = lang;
+    const html = view._help();
+    assert.ok(html.includes(TEXT[lang].hardwareCheckScope));
+    for (const [key, status] of Object.entries(view._state.hardware_checks)) {
+      assert.ok(
+        html.includes(
+          `<dt>${label(key, lang)}</dt><dd>${label(status, lang)}</dd>`,
+        ),
+      );
+    }
+    assert.doesNotMatch(
+      html,
+      /Hardwareprüfungen offen|Hardware checks pending/,
+    );
+  }
+  view._state.hardware_checks.restart = "<unknown>";
+  assert.ok(view._help().includes("&lt;unknown&gt;"));
+});
+
 test("zone power switch is available on both card pages and read-only in monitoring", () => {
   for (const mode of ["simulation", "monitor", "control"]) {
     for (const page of ["overview", "zones"]) {

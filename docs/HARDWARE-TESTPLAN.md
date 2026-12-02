@@ -1,6 +1,6 @@
 # Hardware checks and remaining acceptance tests
 
-Status: 1 December 2026. Short bench tests were authorized on 30 November using a Shelly 1 Gen4 **without an attached thermal actuator**. These observations apply to that setup, not every installation. Software and short-duration passes are not full hardware acceptance. Simulation remains the default; active control requires explicit selection.
+Status: 2 December 2026. Short bench tests were authorized on 30 November using a Shelly 1 Gen4 **without an attached thermal actuator**. These observations apply to that setup, not every installation. Software and short-duration passes are not full hardware acceptance. Simulation remains the default; active control requires explicit selection.
 
 ## Observed bench results
 
@@ -13,9 +13,22 @@ Status: 1 December 2026. Short bench tests were authorized on 30 November using 
 - The persistent timer starts a new full interval after every software reboot. The previous remaining time is not retained; repeated reboots can restart the interval repeatedly.
 - ST1820 2.1.0-xc rejected the dotted KVS key with error -103. The new key without dots was written and read back successfully, then the test entry was removed. Device offset stayed at 0 °C. This was not a full offset/display test.
 - Existing controllers were temporarily paused for timer isolation, then restored. Device configuration and output were restored; no new integration version was installed into the user's HA during these checks.
-- On 1 December, the user reported a successful first manual −5 °C correction followed by blocked edits within 15 minutes. Read-only inspection confirmed `offset_rate_limited`. Version 0.3.0b6 fixes the software behavior; its full physical display round trip remains a user test.
+- On 1 December, the user reported a successful first manual −5 °C correction followed by blocked edits within 15 minutes. Read-only inspection confirmed `offset_rate_limited`. Version 0.3.0b6 fixes the software behavior. On 2 December, the user confirmed that offset editing and the physical display now work correctly.
 
-Still separate: full 24-hour operation, power loss, OTA reboot, mechanical position, complete display correction, multiple channels, and other firmware.
+On 2 December, the user accepted the 24-hour timer and ST1820 offset/display items as complete for the reference setup. This is recorded as user acceptance; the agent did not independently observe an uninterrupted 24-hour run.
+
+## Restart verification on 2 December
+
+The current reference zone used a **Shelly 1PM Gen3, firmware 2.2.0**, with no thermal actuator attached, and HeatZone Pilot 0.3.0b7.
+
+- A real Home Assistant Core restart completed. The existing zone, enabled preference, target, original calibration baseline, and cumulative usage loaded again. The current wall target was adopted and regulation resumed from fresh feedback, without setting the installation up again.
+- The 1PM was rebooted through its existing HA restart button while its output was ON. After reboot, device uptime was 5 seconds, output remained ON, `source` was `init`, and the persistent `auto_off` timer reported 86400 seconds. The switch-on count remained 2.
+- HeatZone recorded the brief actuator outage and recovered approximately 11 seconds after the restart request. Live feedback again confirmed the relay, timer, and synchronized target/offset. No target, offset, timer duration, actuator assignment, or mode was changed for this test.
+- After recovery, normal five-minute renewal changed the 1PM timer start to a later timestamp and its type to `toggle_after`, with output still ON and the switch-on count still 2. This confirms renewal without an extra cycle in device feedback; it is not an oscilloscope measurement.
+- A software reboot starts a new full timer interval. This verifies recovery and a running persistent timer, not expiry after a complete day.
+- Runtime switching locks and smoothing state are not persisted. A minimum-closed-time wait before the HA restart was not continued afterward; control was recalculated from current feedback and demand. Configuration values themselves remained unchanged.
+
+Still separate: power loss, OTA reboot, mechanical position, multiple channels, and other firmware.
 
 ## ST1820 checklist
 
@@ -31,7 +44,7 @@ Still separate: full 24-hour operation, power loss, OTA reboot, mechanical posit
 ## Supported Shelly RPC outputs
 
 - Verify firmware, selected channel, and isolation from other channels.
-- Use short timers first, then test the full supported 24-hour duration.
+- Use short timers first. The reference setup's 24-hour item has user acceptance; verify the duration separately on other hardware.
 - Renew repeatedly without an intermediate relay cycle and check actual timer feedback.
 - Interrupt HA and network separately; verify autonomous return without further HA commands.
 - Test software reboot, power interruption, and firmware-update reboot separately.

@@ -257,7 +257,7 @@ export class HeatZonePilotPanel extends HTMLElement {
       <nav aria-label="HeatZone Pilot">${["overview", "zones", "live", "history", "notifications", "help"].map((p) => this._button(`page:${p}`, this.t(p), `class="nav ${this._page === p ? "active" : ""}" aria-current="${this._page === p ? "page" : "false"}"`)).join("")}</nav>
       <main>${
         s
-          ? `<div class="mode-row"><span class="badge ${s.simulation ? "sim" : "monitor"}">${esc(this.t(s.mode === "control" ? "control" : s.simulation ? "simulation" : "monitor"))}</span><span class="subtle">${s.simulation ? `${this.t("elapsed")}: ${duration(s.now)}` : this.t("hardwarePending")}</span></div>
+          ? `<div class="mode-row"><span class="badge ${s.simulation ? "sim" : "monitor"}">${esc(this.t(s.mode === "control" ? "control" : s.simulation ? "simulation" : "monitor"))}</span><span class="subtle">${s.simulation ? `${this.t("elapsed")}: ${duration(s.now)}` : this.t("hardwareChecks")}</span></div>
         <div class="notice">${esc(this.t(s.mode === "control" ? "controlNotice" : s.simulation ? "simNotice" : "monitorNotice"))}</div>`
           : ""
       }
@@ -614,12 +614,12 @@ export class HeatZonePilotPanel extends HTMLElement {
   }
   _help() {
     return `<h1>${esc(this.t("help"))}</h1><div class="live-grid"><section class="card"><h2>HeatZone Pilot ${esc(this._state.version)}</h2><p>${esc(this.t("docsText"))}</p><p>${esc(this.t("safetyText"))}</p><p>${esc(this.t("syncText"))}</p></section>
-      <section class="card"><h2>${esc(this.t("hardwarePending"))}</h2><p>${esc(this.t("pendingText"))}</p><dl>${Object.keys(
+      <section class="card"><h2>${esc(this.t("hardwareChecks"))}</h2><p>${esc(this.t("hardwareCheckScope"))}</p><dl>${Object.entries(
         this._state.hardware_checks,
       )
         .map(
-          (key) =>
-            `<div><dt>${esc(this.l(key))}</dt><dd>${esc(this.t("hardwarePending"))}</dd></div>`,
+          ([key, status]) =>
+            `<div><dt>${esc(this.l(key))}</dt><dd>${esc(this.l(status))}</dd></div>`,
         )
         .join("")}</dl></section></div>
       <section class="card"><h2>${esc(this.t("export"))}</h2><p>${esc(this.t("exportNote"))}</p>${this._button("export", this.t("export"))}</section>`;
@@ -758,7 +758,7 @@ export class HeatZonePilotPanel extends HTMLElement {
       )}</div>`;
     }
     if (d.step === 4)
-      body = `<p>${esc(this.t("checkText"))}</p>${this._state.mode === "control" ? `<p class="notice">${esc(this.t("controlSetup"))}</p>` : ""}<dl>${!sim ? `<div><dt>${esc(this.t("thermostat"))}</dt><dd>${esc(this._state.catalog.thermostats.find((x) => x.entity_id === c.thermostat)?.name || c.thermostat)}</dd></div><div><dt>${esc(this.t("actuator"))}</dt><dd>${esc(this._state.catalog.actuators.find((x) => x.entity_id === c.actuator)?.name || c.actuator)}</dd></div>` : ""}<div><dt>${this.t("name")}</dt><dd>${esc(c.name)}</dd></div><div><dt>${this.t("polarity")}</dt><dd>${esc(c.polarity)}</dd></div><div><dt>${this.t("source")}</dt><dd>${esc(this.t(c.temperature_mode === "manual" ? "manual" : "references"))}</dd></div><div><dt>${this.t("minOn")}</dt><dd>${c.min_on / 60}</dd></div><div><dt>${this.t("minOff")}</dt><dd>${c.min_off / 60}</dd></div>${!sim && this._actorInfo(c)?.local_timeout === false ? "" : `<div><dt>${this.t("lease")}</dt><dd>${c.lease_seconds / 3600}</dd></div>`}</dl>${this._actorNote(c)}<div class="notice">${esc(this.t("hardwarePending"))}</div>`;
+      body = `<p>${esc(this.t("checkText"))}</p>${this._state.mode === "control" ? `<p class="notice">${esc(this.t("controlSetup"))}</p>` : ""}<dl>${!sim ? `<div><dt>${esc(this.t("thermostat"))}</dt><dd>${esc(this._state.catalog.thermostats.find((x) => x.entity_id === c.thermostat)?.name || c.thermostat)}</dd></div><div><dt>${esc(this.t("actuator"))}</dt><dd>${esc(this._state.catalog.actuators.find((x) => x.entity_id === c.actuator)?.name || c.actuator)}</dd></div>` : ""}<div><dt>${this.t("name")}</dt><dd>${esc(c.name)}</dd></div><div><dt>${this.t("polarity")}</dt><dd>${esc(c.polarity)}</dd></div><div><dt>${this.t("source")}</dt><dd>${esc(this.t(c.temperature_mode === "manual" ? "manual" : "references"))}</dd></div><div><dt>${this.t("minOn")}</dt><dd>${c.min_on / 60}</dd></div><div><dt>${this.t("minOff")}</dt><dd>${c.min_off / 60}</dd></div>${!sim && this._actorInfo(c)?.local_timeout === false ? "" : `<div><dt>${this.t("lease")}</dt><dd>${c.lease_seconds / 3600}</dd></div>`}</dl>${this._actorNote(c)}<div class="notice">${esc(this.t("hardwareChecks"))}</div>`;
     const steps = ["zone", "hardware", "temperature", "regulation", "review"];
     const progress = `<ol class="steps">${steps.map((step, i) => `<li class="${i === d.step ? "current" : i < d.step ? "done" : ""}"><span>${i < d.step ? "✓" : i + 1}</span>${esc(this.t(step))}</li>`).join("")}</ol>`;
     return this._modal(

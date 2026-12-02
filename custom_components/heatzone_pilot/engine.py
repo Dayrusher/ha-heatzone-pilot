@@ -7,7 +7,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Any
 
-from .const import VERSION
+from .const import PROJECT_HARDWARE_CHECKS, VERSION
 from .core import (
     Controller,
     Reading,
@@ -399,10 +399,5 @@ class Engine:
                 for zid, z in self.zones.items()
             ],
             "events": list(self.events),
-            "hardware_checks": {
-                "timer_24h": "pending",
-                "timer_renewal": "pending",
-                "st1820_offset_display": "pending",
-                "restart": "pending",
-            },
+            "hardware_checks": dict(PROJECT_HARDWARE_CHECKS),
         }

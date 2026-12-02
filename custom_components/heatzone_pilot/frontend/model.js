@@ -231,6 +231,8 @@ export const REASONS = {
     "ST1820 offset and display",
   ],
   restart: ["Wiederanlauf nach Neustart", "Restart recovery"],
+  user_confirmed: ["Durch Anwendertest bestätigt", "Confirmed by user testing"],
+  bench_verified: ["Am Testaufbau geprüft", "Verified on the reference setup"],
   notification: ["Benachrichtigung", "Notification"],
   recovery: ["Störung behoben", "Issue resolved"],
 };
@@ -258,7 +260,7 @@ export const TEXT = {
     monitor: "Nur Überwachung",
     control: "Aktive Regelung",
     controlNotice:
-      "Aktive Regelung · Zugeordnete Ventile und ST1820 werden angesteuert. Ausgang und lokale Heizfreigabe werden zurückgelesen. Hardwareprüfung steht noch aus.",
+      "Aktive Regelung · Zugeordnete Ventile und ST1820 werden angesteuert. Ausgang und lokale Heizfreigabe werden zurückgelesen. Dokumentierter Prüfstand unter Dokumentation.",
     deviceOffset: "ST1820-Geräteoffset",
     calibration: "Display-Korrektur",
     execution: "Geräterückmeldung",
@@ -326,11 +328,11 @@ export const TEXT = {
     lease: "Heizfreigabe (h)",
     renew: "Freigabe erneuern alle (min)",
     checkText:
-      "Die Zone wird in der gewählten Betriebsart angelegt. Aktive Regelung steuert die ausgewählten Geräte; Simulation und Überwachung schalten keine Geräte. Hardwareprüfungen bleiben als offen markiert.",
+      "Die Zone wird in der gewählten Betriebsart angelegt. Aktive Regelung steuert die ausgewählten Geräte; Simulation und Überwachung schalten keine Geräte. Der dokumentierte Prüfstand ersetzt nicht den Test deiner eigenen Installation.",
     controlSetup:
       "Der Schaltaktor wird über seine vorhandene Integration gesteuert. Bei Shelly-RPC-Ausgängen werden Startzustand, Eingang und lokaler Timer eingerichtet. Der ST1820 kann Sollwert-/Offsetbefehle und einen eigenen Kalibrierungs-Basiseintrag erhalten.",
     softwareReady: "Softwareprüfung bereit",
-    hardwarePending: "Hardwareprüfungen offen",
+    hardwareChecks: "Dokumentierter Hardware-Prüfstand",
     create: "Zone anlegen",
     required: "Bitte alle Pflichtfelder gültig ausfüllen.",
     input: "Gerätewerte simulieren",
@@ -412,8 +414,8 @@ export const TEXT = {
       "HA-Verlauf ist nicht verfügbar. History/Recorder und die Aufzeichnung dieser Entitäten prüfen.",
     recorder:
       "Echte Verläufe stammen aus dem vorhandenen HA-Recorder. Sichtbar sind nur gespeicherte, noch aufbewahrte Daten; 30 Tage Auswahl verlängert die Aufbewahrung nicht. Die Simulation zeigt nur ihre Sitzung. Kalender und Uhrzeiten verwenden die lokale Browserzeit.",
-    pendingText:
-      "Noch nicht geprüft: 24h-Timer, Timerverlängerung ohne Relaisimpuls, Neustartverhalten, ST1820-Offset und Displayanzeige.",
+    hardwareCheckScope:
+      "Projektprüfungen am Referenzaufbau, Stand 02.12.2026: 24h-Timer und ST1820-Offset/Display durch Anwendertest bestätigt; Timerverlängerung am Gen4 und 1PM Gen3 sowie HA- und 1PM-Gen3-Software-Neustart geprüft. Kein automatischer Prüfnachweis für deine Installation. Stromausfall und Firmware-Update bleiben separate Tests.",
     docsText:
       "Simulation, passive Überwachung und aktive Regelung sind getrennte Betriebsarten. Jede Einrichtung beginnt ohne persönliche Vorgaben. Schaltaktoren verwenden ihre vorhandene HA-Integration; unterstützte Shelly-Ausgänge nutzen zusätzlich lokale Geräte-Timer. Kurze reale Timer-/Neustarttests am Gen4 sind bestanden. Die Hardwareabnahme jeder Installation bleibt separat.",
     safetyText:
@@ -457,7 +459,7 @@ export const TEXT = {
     monitor: "Monitoring only",
     control: "Active control",
     controlNotice:
-      "Active control · Assigned valves and ST1820 devices are controlled. Output and local heating leases are read back. Hardware validation is pending.",
+      "Active control · Assigned valves and ST1820 devices are controlled. Output and local heating leases are read back. See Documentation for the recorded test results.",
     deviceOffset: "ST1820 device offset",
     calibration: "Display correction",
     execution: "Device feedback",
@@ -525,11 +527,11 @@ export const TEXT = {
     lease: "Heating lease (h)",
     renew: "Renew lease every (min)",
     checkText:
-      "The zone is created in the selected mode. Active control operates the selected devices; simulation and monitoring do not switch devices. Hardware checks remain pending.",
+      "The zone is created in the selected mode. Active control operates the selected devices; simulation and monitoring do not switch devices. Recorded reference tests do not replace testing your own installation.",
     controlSetup:
       "The actuator uses its existing integration. Shelly RPC outputs also configure startup state, input and local timeout. The ST1820 can receive setpoint/offset commands and a dedicated calibration baseline entry.",
     softwareReady: "Ready for software testing",
-    hardwarePending: "Hardware checks pending",
+    hardwareChecks: "Recorded hardware test results",
     create: "Create zone",
     required: "Please complete all required fields with valid values.",
     input: "Simulate device values",
@@ -610,8 +612,8 @@ export const TEXT = {
       "HA history is unavailable. Check History/Recorder and recording of these entities.",
     recorder:
       "Real history comes from the existing HA Recorder and only includes retained recordings. Selecting 30 days does not extend retention. Simulation shows its current session. Calendars and times use the browser's local time zone.",
-    pendingText:
-      "Not yet verified: 24h timer, renewal without relay impulse, restart behavior, ST1820 offset and display.",
+    hardwareCheckScope:
+      "Project reference setup, 2 December 2026: user testing confirmed the 24h timer and ST1820 offset/display; Gen4/1PM Gen3 timer renewal and HA/1PM Gen3 software restarts were checked. This is not automatic acceptance of your installation. Power interruption and firmware updates remain separate tests.",
     docsText:
       "Simulation, monitoring and active control are separate operating modes. Setup starts without personal presets. Actuators use their existing HA integration; supported Shelly outputs also use local device timers. Short real Gen4 timer/reboot tests passed. Each installation still needs separate hardware acceptance.",
     safetyText:

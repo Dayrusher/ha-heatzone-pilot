@@ -1,6 +1,6 @@
 {
   "name": "ha-heatzone-pilot",
-  "version": "0.3.0b7",
+  "version": "0.3.0b8",
   "private": true,
   "type": "module",
   "scripts": {
