@@ -85,19 +85,78 @@ test("nearest-point lookup handles both edges and exact data points", () => {
   assert.equal(nearestSample(samples, 11), 1);
   assert.equal(nearestSample([], 0), -1);
 });
+
+test("humidity history retains percentages, zero and outages without temperature conversion", () => {
+  const entities = { humidity: { entity_id: "sensor.rh", unit: "%" } };
+  const samples = mergeHistory(
+    {
+      "sensor.rh": [
+        { s: "0", lu: 1 },
+        { s: "100", lu: 2 },
+        { s: "unavailable", lu: 3 },
+        { s: "55.5", lu: 4 },
+        { s: "101", lu: 5 },
+        { s: "-1", lu: 6 },
+        { s: "50", lu: 7, a: { unit_of_measurement: "°F" } },
+      ],
+    },
+    entities,
+    0,
+    8,
+  );
+  assert.deepEqual(
+    samples.map((s) => s.humidity),
+    [null, 0, 100, null, 55.5, null, null, null, null],
+  );
+});
+
+test("humidity uses a separate fixed percent axis and preserves gaps", () => {
+  const svg = chart([
+    { time: 0, temperature: 20, humidity: 0 },
+    { time: 1, temperature: 21, humidity: 100 },
+    { time: 2, temperature: 20, humidity: null },
+    { time: 3, temperature: 21, humidity: 50 },
+  ]);
+  assert.match(svg, /data-low="19" data-high="22"/);
+  assert.match(svg, />0 %<\/text>/);
+  assert.match(svg, />100 %<\/text>/);
+  const path = svg.match(/data-series="humidity" d="([^"]*)"/)[1];
+  assert.match(path, /^M45.0,175.0 L281.7,30.0\s+M755.0,102.5$/);
+});
+
+test("humidity-only history renders while missing and out-of-range values remain empty", () => {
+  const svg = chart([
+    { time: 0, humidity: 40 },
+    { time: 1, humidity: 50 },
+  ]);
+  assert.match(svg, /data-series="humidity" d="M45.0,117.0 L755.0,102.5"/);
+  assert.doesNotMatch(svg, /text-anchor="end">[\d.]+°/);
+  assert.equal(
+    chart([
+      { time: 0, humidity: null },
+      { time: 1, humidity: 101 },
+    ]),
+    "",
+  );
+});
 test("render reduction preserves spikes, gaps and end points", () => {
   const samples = Array.from({ length: 10000 }, (_, time) => ({
     time,
     temperature: 20,
     target: 21,
     wall: 22,
+    humidity: 50,
   }));
   samples[501].temperature = 99;
   samples[502].temperature = null;
+  samples[511].humidity = 100;
+  samples[512].humidity = null;
   const reduced = reduceHistory(samples, 100);
   assert.ok(reduced.length < 2000);
   assert.ok(reduced.includes(samples[501]));
   assert.ok(reduced.includes(samples[502]));
+  assert.ok(reduced.includes(samples[511]));
+  assert.ok(reduced.includes(samples[512]));
   assert.equal(reduced[0].time, 0);
   assert.equal(reduced.at(-1).time, 9999);
   assert.match(chart(reduced, "de", { start: 0, end: 10000 }), /data-low=/);

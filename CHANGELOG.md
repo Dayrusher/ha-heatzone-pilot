@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0b9 — 2026-12-02
+
+- Add humidity to History with a teal line, an independent 0–100% axis, legend, and mouse/touch/keyboard tooltip.
+- Query the existing zone humidity sensor through History/Recorder and resolve renamed entity IDs; preserve missing and invalid readings as gaps.
+- Record humidity in both simulators and preserve its spikes/gaps during chart reduction. Leave regulation and device configuration unchanged.
+- Cover humidity units, zero, gaps, independent scales, tooltip markers, registry renames, and actual Recorder history in isolated Core tests.
+
 ## 0.3.0b8 — 2026-12-02
 
 - Replaced permanently pending hardware placeholders with documented reference-setup results, distinguishing user acceptance from observed bench checks.

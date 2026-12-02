@@ -318,6 +318,7 @@ class Engine:
                 "temperature": state.temperature.value,
                 "target": state.target,
                 "wall": inp.get("wall_reported", inp.get("wall")),
+                "humidity": inp.get("humidity") if wall_online else None,
                 "opened": state.opened,
             }
             if hist and hist[-1]["time"] == now:

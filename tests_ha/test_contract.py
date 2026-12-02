@@ -43,6 +43,23 @@ transport_module = importlib.import_module("custom_components.heatzone_pilot.nat
 
 
 class HaContractTests(unittest.IsolatedAsyncioTestCase):
+    async def test_history_resolves_renamed_humidity_entity_and_percent_unit(self):
+        entry = SimpleNamespace(data={"mode": "simulation"}, entry_id="hzp-history")
+        manager = manager_module.HeatZoneManager(self.hass, entry)
+        manager.engine.put_zone({"id": "a", "name": "A"})
+        registry = SimpleNamespace(
+            async_get_entity_id=lambda domain, platform, unique: (
+                "sensor.renamed_rh" if unique == "a_humidity" else None
+            )
+        )
+        with patch.object(manager_module.er, "async_get", return_value=registry):
+            self.assertEqual(
+                manager.snapshot()["zones"][0]["history_entities"]["humidity"],
+                {"entity_id": "sensor.renamed_rh", "unit": "%"},
+            )
+            self.hass.states.async_set("sensor.renamed_rh", "57.5", {"unit_of_measurement": "%"})
+            self.assertEqual(manager.snapshot()["zones"][0]["history_entities"]["humidity"]["unit"], "%")
+
     async def asyncSetUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.hass = HomeAssistant(self.temp.name)

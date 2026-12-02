@@ -17,6 +17,8 @@ def build(output):
     history = (FRONTEND / "history.js").read_text(encoding="utf-8")
     panel = (FRONTEND / "panel.js").read_text(encoding="utf-8")
     simulator = (ROOT / "browser/simulator.js").read_text(encoding="utf-8")
+    model, model_imports = re.subn(r'^import \{.*?\} from "\./history.js";\s*', "", model, flags=re.S | re.M)
+    assert model_imports == 1
     panel, imports = re.subn(
         r'^import \{.*?\} from "\./(?:model|history).js";\s*', "", panel, flags=re.S | re.M
     )

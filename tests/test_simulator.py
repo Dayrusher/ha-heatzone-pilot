@@ -25,6 +25,15 @@ class SimulatorCommandTests(unittest.TestCase):
     def test_customer_starts_with_no_zones(self):
         self.assertEqual(self.sim.snapshot()["zones"], [])
 
+    def test_humidity_history_preserves_zero_and_marks_wall_outages_as_gaps(self):
+        self.command("save_zone", {"id": "a", "name": "A"})
+        self.command("simulation_input", {"zone_id": "a", "values": {"humidity": 0}})
+        self.command("advance", {"seconds": 60})
+        self.assertEqual(self.sim.snapshot()["zones"][0]["history"][-1]["humidity"], 0)
+        self.command("simulation_input", {"zone_id": "a", "values": {"wall_online": False}})
+        self.command("advance", {"seconds": 60})
+        self.assertIsNone(self.sim.snapshot()["zones"][0]["history"][-1]["humidity"])
+
     def test_stale_editor_is_rejected(self):
         self.command("save_zone", {"id": "a", "name": "A"})
         with self.assertRaises(ValidationError):

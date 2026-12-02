@@ -12,6 +12,11 @@
   --hz-radius: 16px;
   --hz-wall: #8a94a6;
   --hz-target: #c68a27;
+  --hz-humidity: color-mix(
+    in srgb,
+    #00a99b 70%,
+    var(--primary-text-color, #202735)
+  );
 }
 * {
   box-sizing: border-box;
@@ -580,6 +585,9 @@ dd {
 .chart-tooltip .wall-line:before {
   background: var(--hz-wall);
 }
+.chart-tooltip .humidity-line:before {
+  background: var(--hz-humidity);
+}
 .legend span:before {
   display: inline-block;
   content: "";
@@ -594,6 +602,9 @@ dd {
 }
 .legend .wall-line:before {
   background: var(--hz-wall);
+}
+.legend .humidity-line:before {
+  background: var(--hz-humidity);
 }
 svg {
   width: 100%;

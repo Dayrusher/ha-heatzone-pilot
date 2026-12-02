@@ -271,9 +271,15 @@ test("chart pointer shows timestamp and values, clamps tooltip and hides missing
   const tooltip = { style: {}, hidden: true },
     line = { style: {}, hidden: true };
   const points = Object.fromEntries(
-    ["temperature", "target", "wall"].map((key) => [
+    ["temperature", "target", "wall", "humidity"].map((key) => [
       key,
-      { style: {}, setAttribute() {} },
+      {
+        style: {},
+        attributes: {},
+        setAttribute(name, value) {
+          this.attributes[name] = value;
+        },
+      },
     ]),
   );
   const svg = {
@@ -299,8 +305,8 @@ test("chart pointer shows timestamp and values, clamps tooltip and hides missing
     start: 0,
     end: 100,
     samples: [
-      { time: 0, temperature: 20, target: 21, wall: 22 },
-      { time: 100, temperature: 23, target: 21, wall: null },
+      { time: 0, temperature: 20, target: 21, wall: 22, humidity: 0 },
+      { time: 100, temperature: 23, target: 21, wall: null, humidity: 50 },
     ],
   };
   view._chartPointer({
@@ -311,8 +317,20 @@ test("chart pointer shows timestamp and values, clamps tooltip and hides missing
   assert.equal(tooltip.hidden, false);
   assert.match(tooltip.innerHTML, /23.0 °C/);
   assert.match(tooltip.innerHTML, /21.0 °C/);
+  assert.match(tooltip.innerHTML, /Luftfeuchtigkeit/);
+  assert.match(tooltip.innerHTML, /50.0 %/);
+  assert.equal(points.humidity.attributes.cy, 102.5);
+  assert.equal(points.temperature.attributes.cy, 59);
+  assert.equal(parseFloat(line.style.left), (755 / 820) * 100);
   assert.equal(points.wall.style.display, "none");
   assert.ok(parseFloat(tooltip.style.left) <= 770);
+  view._showChartPoint(0);
+  assert.match(tooltip.innerHTML, /0.0 %/);
+  assert.equal(points.humidity.attributes.cy, 175);
+  view._plot.samples[0].humidity = null;
+  view._showChartPoint(0);
+  assert.equal(points.humidity.style.display, "none");
+  assert.match(tooltip.innerHTML, /humidity-line[^]*?<b>—<\/b>/);
   view._hideChartPoint();
   assert.equal(tooltip.hidden, true);
 });

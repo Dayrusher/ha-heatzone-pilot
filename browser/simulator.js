@@ -491,7 +491,7 @@ class SimController {
   }
 }
 export class BrowserSimulator {
-  constructor(version = "0.3.0b8") {
+  constructor(version = "0.3.0b9") {
     this.version = version;
     this.zones = new Map();
     this.summer = false;
@@ -719,6 +719,7 @@ export class BrowserSimulator {
         temperature: s.temperature.value,
         target: s.target,
         wall: z.inputs.wall,
+        humidity: z.inputs.wall_online ? z.inputs.humidity : null,
         opened: s.opened,
       };
       if (z.history.at(-1)?.time === now)

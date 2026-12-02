@@ -1,6 +1,8 @@
 import {
   esc,
   temperature,
+  humidity,
+  validHumidity,
   duration,
   label,
   TEXT,
@@ -9,6 +11,8 @@ import {
 } from "./model.js";
 import {
   HISTORY_PERIODS,
+  HISTORY_SERIES,
+  CHART_LAYOUT,
   historyRange,
   mergeHistory,
   nearestSample,
@@ -460,7 +464,7 @@ export class HeatZonePilotPanel extends HTMLElement {
     return `<div class="section-head"><h1>${esc(this.t("history"))}</h1>${this._zonePicker()}</div>${this._simulationTools()}
       <section class="card"><h2>${esc(z.config.name)}</h2>${controls}${custom}<p class="subtle">${Number.isFinite(data?.start) ? esc(`${new Date(data.start * 1000).toLocaleString(this._lang)} – ${new Date(data.end * 1000).toLocaleString(this._lang)}`) : ""}</p>
       ${svg ? `<div class="history-chart" tabindex="0" role="group" aria-label="${esc(this.t("chartHelp"))}">${svg}<div class="chart-crosshair" hidden></div><div class="chart-tooltip" role="status" hidden></div></div><p class="subtle">${esc(this.t("chartHelp"))}</p>` : `<p role="status">${esc(message)}</p>`}
-      <div class="legend"><span class="control-line">${esc(this.t("actual"))}</span><span class="target-line">${esc(this.t("target"))}</span><span class="wall-line">${esc(this.t("wall"))}</span></div><p class="subtle">${esc(this.t("recorder"))}</p></section>`;
+      <div class="legend"><span class="control-line">${esc(this.t("actual"))}</span><span class="target-line">${esc(this.t("target"))}</span><span class="wall-line">${esc(this.t("wall"))}</span><span class="humidity-line">${esc(this.t("humidityHistory"))}</span></div><p class="subtle">${esc(this.t("recorder"))}</p></section>`;
   }
   _historyKey() {
     return JSON.stringify([
@@ -542,7 +546,9 @@ export class HeatZonePilotPanel extends HTMLElement {
       0,
       Math.min(
         1,
-        (((event.clientX - rect.left) / rect.width) * 780 - 45) / 710,
+        (((event.clientX - rect.left) / rect.width) * CHART_LAYOUT.width -
+          CHART_LAYOUT.left) /
+          (CHART_LAYOUT.right - CHART_LAYOUT.left),
       ),
     );
     this._showChartPoint(
@@ -560,38 +566,47 @@ export class HeatZonePilotPanel extends HTMLElement {
     this._chartActive = true;
     this._chartHoverTime = sample.time;
     const x =
-      45 +
-      (710 * (sample.time - this._plot.start)) /
+      CHART_LAYOUT.left +
+      ((CHART_LAYOUT.right - CHART_LAYOUT.left) *
+        (sample.time - this._plot.start)) /
         (this._plot.end - this._plot.start);
     const crosshair = wrapper.querySelector(".chart-crosshair"),
       tooltip = wrapper.querySelector(".chart-tooltip"),
       svg = wrapper.querySelector("svg");
     crosshair.hidden = tooltip.hidden = false;
-    crosshair.style.left = `${(x / 780) * 100}%`;
-    tooltip.style.left = `${Math.max(0, Math.min(wrapper.clientWidth - Math.min(230, wrapper.clientWidth), (x / 780) * wrapper.clientWidth + (x > 390 ? -240 : 12)))}px`;
-    tooltip.style.top = `${Math.max(8, Math.min(wrapper.clientHeight - 150, (this._chartPointerY ?? 0) + 10))}px`;
+    crosshair.style.left = `${(x / CHART_LAYOUT.width) * 100}%`;
+    tooltip.style.left = `${Math.max(0, Math.min(wrapper.clientWidth - Math.min(230, wrapper.clientWidth), (x / CHART_LAYOUT.width) * wrapper.clientWidth + (x > CHART_LAYOUT.width / 2 ? -240 : 12)))}px`;
     tooltip.innerHTML = `<strong>${esc(new Date(sample.time * 1000).toLocaleString(this._lang))}</strong>${[
       ["temperature", "actual", "control-line"],
       ["target", "target", "target-line"],
       ["wall", "wall", "wall-line"],
+      ["humidity", "humidityHistory", "humidity-line"],
     ]
       .map(
         ([key, title, css]) =>
-          `<div><span class="${css}">${esc(this.t(title))}</span><b>${temperature(sample[key])}</b></div>`,
+          `<div><span class="${css}">${esc(this.t(title))}</span><b>${key === "humidity" ? humidity(sample[key]) : temperature(sample[key])}</b></div>`,
       )
       .join("")}`;
+    tooltip.style.top = `${Math.max(8, Math.min(wrapper.clientHeight - (tooltip.offsetHeight || 180) - 8, (this._chartPointerY ?? 0) + 10))}px`;
     const low = Number(svg.dataset.low),
       high = Number(svg.dataset.high);
-    for (const key of ["temperature", "target", "wall"]) {
+    for (const key of HISTORY_SERIES) {
       const point = wrapper.querySelector(`[data-point="${key}"]`);
+      if (!point) continue;
       point.style.display =
-        typeof sample[key] === "number" && Number.isFinite(sample[key])
+        typeof sample[key] === "number" &&
+        Number.isFinite(sample[key]) &&
+        (key !== "humidity" || validHumidity(sample[key]))
           ? ""
           : "none";
       point.setAttribute("cx", x);
       point.setAttribute(
         "cy",
-        175 - (145 * ((sample[key] ?? low) - low)) / Math.max(1, high - low),
+        CHART_LAYOUT.bottom -
+          (CHART_LAYOUT.bottom - CHART_LAYOUT.top) *
+            (key === "humidity"
+              ? (sample[key] ?? 0) / 100
+              : ((sample[key] ?? low) - low) / Math.max(1, high - low)),
       );
     }
   }

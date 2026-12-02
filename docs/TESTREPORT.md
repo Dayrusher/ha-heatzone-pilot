@@ -1,4 +1,4 @@
-# Test report — HeatZone Pilot 0.3.0b8
+# Test report — HeatZone Pilot 0.3.0b9
 
 Status: 2 December 2026. The active protocol path is implemented and tested with independent device emulation. Authorized short Gen4 timer/reboot and ST1820 KVS tests took place on 30 November; settings were restored afterward. The 1 December offset-delay investigation was read only. The 0.3.0b7 card/timing checks used only the local virtual browser demo; personal HA and devices were not changed. On 2 December, the user accepted the 24-hour and ST1820 offset/display items; authorized real HA and 1PM Gen3 software restarts recovered successfully without a thermal actuator. See the hardware plan for limits and observations.
 
@@ -6,15 +6,19 @@ Status: 2 December 2026. The active protocol path is implemented and tested with
 
 | Check | Environment | Result |
 | --- | --- | --- |
-| Domain logic, failures/boundaries, simulator, protocol, packaging | Python 3.12.16, unittest | 133 passed |
-| Isolated HA adapter contracts | Python 3.14.2, HA Core 2026.11.3 | 45 passed |
-| Frontend, history, browser simulator | Node, node:test | 32 passed |
+| Domain logic, failures/boundaries, simulator, protocol, packaging | Python 3.12.16, unittest | 134 passed |
+| Isolated HA adapter contracts | Python 3.14.2, HA Core 2026.11.3 | 46 passed |
+| Frontend, history, browser simulator | Node, node:test | 35 passed |
 | Installed ZIP, real HTTP/WebSocket/Recorder/entity lifecycle | Isolated HA Core 2026.11.3 and frontend 20261028.8, loopback | Initial startup and separate-process restart passed |
 | Python lint/format | Ruff 0.17.6 | Passed |
 | JavaScript/CSS format | Prettier 3.7.4 | Passed |
 | Python syntax | compileall | Passed |
 
-Total: **210 individual tests plus two Core system scenarios**. The production manager uses the same ActiveRunner/ShellyProtocol exercised by emulated-device tests. Published commit results, including HACS and Hassfest, are available in [GitHub Actions](https://github.com/Dayrusher/ha-heatzone-pilot/actions).
+Total: **215 individual tests plus two Core system scenarios**. The production manager uses the same ActiveRunner/ShellyProtocol exercised by emulated-device tests. Published commit results, including HACS and Hassfest, are available in [GitHub Actions](https://github.com/Dayrusher/ha-heatzone-pilot/actions).
+
+## Humidity history in 0.3.0b9
+
+Humidity is loaded through the existing zone sensor's registered entity ID, including renames and percent-unit fallback before the state is available. Tests cover independent percent/temperature scales, zero, invalid readings, missing reports, humidity-only plots, spike/gap-preserving reduction, and tooltip/marker positions. Both simulators now record humidity and mark ST1820 outages as gaps. An isolated real-Core test renames the humidity entity and reads its percent history from Recorder through the authenticated WebSocket API. Personal HA and device settings are untouched by this update.
 
 ## Reference test results in 0.3.0b8
 

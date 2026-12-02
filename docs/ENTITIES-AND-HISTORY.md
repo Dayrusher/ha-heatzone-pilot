@@ -40,6 +40,8 @@ Previous/next shifts the selected period. Refresh reloads data; an open history 
 
 Point with a mouse or tap on mobile to show a vertical marker and tooltip with time, control temperature, target, and ST1820 reading. The chart is keyboard accessible: Left/Right moves between data points, Home/End selects an edge, and Escape hides the tooltip. Missing values appear as a dash, never zero. Target changes use a step line.
 
+From 0.3.0b9, a teal humidity line uses a separate right-hand axis fixed at **0–100%**. The tooltip also shows humidity in percent. Zero is a valid reading; missing, unavailable, out-of-range, or non-percent readings are gaps. Humidity does not change the temperature axis and can be displayed even when no temperature curve is available. The chart uses the existing registered zone humidity sensor, including entity renames. No extra sensor or user automation is created.
+
 ## Data source and retention
 
 Real history uses HA's existing authenticated History WebSocket interface and registry-derived sensor IDs, including renamed entities. It does not query devices directly or change Recorder settings.

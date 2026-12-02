@@ -242,13 +242,24 @@ class HeatZoneManager:
         for zone in result["zones"]:
             zid = zone["config"]["id"]
             zone["history_entities"] = {}
-            for key, sensor in (("temperature", "temperature"), ("target", "target"), ("wall", "wall")):
+            for key, sensor in (
+                ("temperature", "temperature"),
+                ("target", "target"),
+                ("wall", "wall"),
+                ("humidity", "humidity"),
+            ):
                 entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{zid}_{sensor}")
                 state = self.hass.states.get(entity_id) if entity_id else None
                 if entity_id:
                     zone["history_entities"][key] = {
                         "entity_id": entity_id,
-                        "unit": state.attributes.get("unit_of_measurement", "°C") if state else "°C",
+                        "unit": (
+                            state.attributes.get("unit_of_measurement", "%" if key == "humidity" else "°C")
+                            if state
+                            else "%"
+                            if key == "humidity"
+                            else "°C"
+                        ),
                     }
         result["catalog"] = (
             self.adapter.catalog()

@@ -1,4 +1,12 @@
 // History is read through Home Assistant's existing authenticated History API.
+export const HISTORY_SERIES = ["temperature", "target", "wall", "humidity"];
+export const CHART_LAYOUT = {
+  width: 820,
+  left: 45,
+  right: 755,
+  top: 30,
+  bottom: 175,
+};
 export const HISTORY_PERIODS = [
   "1h",
   "12h",
@@ -72,7 +80,9 @@ export function mergeHistory(result, entities, start, end) {
           ? Number(raw)
           : NaN;
       if (Number.isFinite(value)) {
-        if (unit === "°F") value = (value - 32) / 1.8;
+        if (key === "humidity") {
+          if (unit !== "%" || value < 0 || value > 100) value = null;
+        } else if (unit === "°F") value = (value - 32) / 1.8;
         else if (unit === "K") value -= 273.15;
       } else value = null;
       if (Number.isFinite(time) && time <= end)
@@ -81,7 +91,7 @@ export function mergeHistory(result, entities, start, end) {
   }
   if (!events.length) return [];
   events.sort((a, b) => a.time - b.time);
-  const values = { temperature: null, target: null, wall: null };
+  const values = Object.fromEntries(HISTORY_SERIES.map((key) => [key, null]));
   const samples = [{ time: start, ...values }];
   for (const event of events) {
     values[event.key] = event.value;
@@ -117,7 +127,7 @@ export function reduceHistory(samples, buckets = 600) {
     const end = Math.min(samples.length, begin + stride);
     selected.add(begin);
     selected.add(end - 1);
-    for (const key of ["temperature", "target", "wall"]) {
+    for (const key of HISTORY_SERIES) {
       let min = null,
         max = null,
         firstGap = null,

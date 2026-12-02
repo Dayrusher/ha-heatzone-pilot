@@ -1,4 +1,5 @@
 /** Pure view helpers. No network, dependencies, or Home Assistant internals. */
+import { CHART_LAYOUT, HISTORY_SERIES } from "./history.js";
 export const esc = (value) =>
   String(value ?? "").replace(
     /[&<>"']/g,
@@ -11,6 +12,13 @@ export const temperature = (value) =>
   typeof value === "number" && Number.isFinite(value)
     ? `${value.toFixed(1)} °C`
     : "—";
+export const validHumidity = (value) =>
+  typeof value === "number" &&
+  Number.isFinite(value) &&
+  value >= 0 &&
+  value <= 100;
+export const humidity = (value) =>
+  validHumidity(value) ? `${value.toFixed(1)} %` : "—";
 export const duration = (value) =>
   value == null
     ? "—"
@@ -338,6 +346,7 @@ export const TEXT = {
     input: "Gerätewerte simulieren",
     wall: "ST1820-Messwert",
     humidity: "Luftfeuchtigkeit (%)",
+    humidityHistory: "Luftfeuchtigkeit",
     wallTarget: "Sollwert am Wandgerät",
     online: "ST1820 erreichbar",
     actorOnline: "Aktor erreichbar",
@@ -537,6 +546,7 @@ export const TEXT = {
     input: "Simulate device values",
     wall: "ST1820 reading",
     humidity: "Humidity (%)",
+    humidityHistory: "Humidity",
     wallTarget: "Wall thermostat target",
     online: "ST1820 online",
     actorOnline: "Actuator online",
@@ -645,26 +655,35 @@ export function chart(samples, lang = "de", bounds = null) {
   const values = samples
     .flatMap((s) => [s.temperature, s.target, s.wall])
     .filter((v) => typeof v === "number" && Number.isFinite(v));
-  if (!values.length) return "";
-  const low = Math.floor(Math.min(...values) - 0.5),
-    high = Math.ceil(Math.max(...values) + 0.5);
+  if (!values.length && !samples.some((s) => validHumidity(s.humidity)))
+    return "";
+  const low = values.length ? Math.floor(Math.min(...values) - 0.5) : 0,
+    high = values.length ? Math.ceil(Math.max(...values) + 0.5) : 1;
   const t0 = bounds?.start ?? samples[0].time,
     span = Math.max(1, (bounds?.end ?? samples.at(-1).time) - t0);
-  const x = (t) => 45 + (710 * (t - t0)) / span;
-  const y = (v) => 175 - (145 * (v - low)) / Math.max(1, high - low);
+  const { width, left, right, top, bottom } = CHART_LAYOUT;
+  const x = (t) => left + ((right - left) * (t - t0)) / span;
+  const y = (v) =>
+    bottom - ((bottom - top) * (v - low)) / Math.max(1, high - low);
+  const rhY = (v) => bottom - ((bottom - top) * v) / 100;
   const path = (key) => {
     let pen = false;
     return samples
       .map((s) => {
         const v = s[key];
-        if (typeof v !== "number" || !Number.isFinite(v)) {
+        if (
+          typeof v !== "number" ||
+          !Number.isFinite(v) ||
+          (key === "humidity" && !validHumidity(v))
+        ) {
           pen = false;
           return "";
         }
+        const yy = key === "humidity" ? rhY(v) : y(v);
         const part =
           pen && key === "target"
-            ? `H${x(s.time).toFixed(1)} V${y(v).toFixed(1)}`
-            : `${pen ? "L" : "M"}${x(s.time).toFixed(1)},${y(v).toFixed(1)}`;
+            ? `H${x(s.time).toFixed(1)} V${yy.toFixed(1)}`
+            : `${pen ? "L" : "M"}${x(s.time).toFixed(1)},${yy.toFixed(1)}`;
         pen = true;
         return part;
       })
@@ -672,7 +691,8 @@ export function chart(samples, lang = "de", bounds = null) {
   };
   const ticks = Array.from({ length: 5 }, (_, i) => {
     const v = low + ((high - low) * i) / 4;
-    return `<line x1="45" x2="755" y1="${y(v)}" y2="${y(v)}" stroke="currentColor" opacity=".12"/><text x="37" y="${y(v) + 4}" text-anchor="end">${v.toFixed(1)}°</text>`;
+    const yy = rhY(i * 25);
+    return `<line x1="${left}" x2="${right}" y1="${yy}" y2="${yy}" stroke="currentColor" opacity=".12"/>${values.length ? `<text x="${left - 8}" y="${yy + 4}" text-anchor="end">${v.toFixed(1)}°</text>` : ""}<text x="${right + 8}" y="${yy + 4}" fill="var(--hz-humidity, #168b83)">${i * 25} %</text>`;
   }).join("");
   const timeTicks = Array.from({ length: 5 }, (_, i) => {
     const time = t0 + (span * i) / 4;
@@ -691,11 +711,12 @@ export function chart(samples, lang = "de", bounds = null) {
       : duration(time - t0);
     return `<text x="${x(time)}" y="204" text-anchor="${i === 0 ? "start" : i === 4 ? "end" : "middle"}">${esc(text)}</text>`;
   }).join("");
-  return `<svg viewBox="0 0 780 220" data-low="${low}" data-high="${high}" role="img" aria-label="${lang === "en" ? "Temperature history" : "Temperaturverlauf"}">
+  return `<svg viewBox="0 0 ${width} 220" data-low="${low}" data-high="${high}" role="img" aria-label="${lang === "en" ? "Temperature and humidity history" : "Temperatur- und Luftfeuchtigkeitsverlauf"}">
     <g fill="currentColor" font-size="11">${ticks}${timeTicks}</g>
     <path d="${path("wall")}" fill="none" stroke="var(--hz-wall, #8a94a6)" stroke-width="1.5"/>
     <path d="${path("target")}" fill="none" stroke="var(--hz-target, #c68a27)" stroke-width="2" stroke-dasharray="5 4"/>
     <path d="${path("temperature")}" fill="none" stroke="var(--primary-color, #4d70e8)" stroke-width="2.5"/>
-    ${["temperature", "target", "wall"].map((key) => `<circle data-point="${key}" r="4" fill="var(--${key === "temperature" ? "primary-color" : `hz-${key}`})" stroke="var(--card-background-color, #fff)" stroke-width="2" style="display:none"/>`).join("")}
+    <path data-series="humidity" d="${path("humidity")}" fill="none" stroke="var(--hz-humidity, #168b83)" stroke-width="2"/>
+    ${HISTORY_SERIES.map((key) => `<circle data-point="${key}" r="4" fill="var(--${key === "temperature" ? "primary-color" : `hz-${key}`})" stroke="var(--card-background-color, #fff)" stroke-width="2" style="display:none"/>`).join("")}
   </svg>`;
 }

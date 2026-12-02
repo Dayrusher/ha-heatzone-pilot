@@ -224,7 +224,9 @@ async def scenario(args):
                         if s.attributes.get("simulation")
                     )
                     state = await admin.command(
-                        "simulation_input", {"zone_id": "system_a", "values": {"wall": 19}}, state["revision"]
+                        "simulation_input",
+                        {"zone_id": "system_a", "values": {"wall": 19, "humidity": 57.5}},
+                        state["revision"],
                     )
                     await wait_for(
                         hass,
@@ -258,10 +260,24 @@ async def scenario(args):
                     assert valve.state == "on", valve
                     assert state["history_available"]
                     entities = state["zones"][0]["history_entities"]
-                    assert set(entities) == {"temperature", "target", "wall"}
+                    assert set(entities) == {"temperature", "target", "wall", "humidity"}
                     from homeassistant.helpers import entity_registry as er
 
                     registry = er.async_get(hass)
+                    registry.async_update_entity(
+                        entities["humidity"]["entity_id"], new_entity_id="sensor.hzp_system_humidity_renamed"
+                    )
+                    await wait_for(
+                        hass,
+                        lambda: hass.states.get("sensor.hzp_system_humidity_renamed") is not None,
+                        "renamed humidity entity available",
+                    )
+                    state = await admin.command("get")
+                    entities = state["zones"][0]["history_entities"]
+                    assert entities["humidity"] == {
+                        "entity_id": "sensor.hzp_system_humidity_renamed",
+                        "unit": "%",
+                    }
                     for key in ("filtered", "deviation", "blocked"):
                         entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"system_a_{key}")
                         native = hass.states.get(entity_id)
@@ -285,8 +301,12 @@ async def scenario(args):
                     assert history["success"] and any(history["result"].values()), history
                     point = next(points[0] for points in history["result"].values() if points)
                     assert "s" in point and "lu" in point and "a" in point, point
+                    assert any(
+                        float(row["s"]) == 57.5 and row["a"].get("unit_of_measurement") == "%"
+                        for row in history["result"][entities["humidity"]["entity_id"]]
+                    ), history
                     passed(
-                        "real Recorder returns compressed temperature history through authenticated WebSocket"
+                        "real Recorder returns temperature and renamed humidity history with percent units through authenticated WebSocket"
                     )
                     stale = await admin.request(
                         DOMAIN + "/request",
