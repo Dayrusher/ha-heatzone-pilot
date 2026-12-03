@@ -2,7 +2,7 @@
 
 **Room-by-room underfloor heating control for Home Assistant**, using a temperature sensor or thermostat, a suitable Home Assistant switch actuator, and optional reference sensors. ST1820-specific display calibration remains available. Shelly 1 Gen4 is supported through the official Shelly integration; power metering is optional.
 
-**Current public beta: [0.4.0b1](https://github.com/Dayrusher/ha-heatzone-pilot/releases/tag/v0.4.0b1). Tested compatibility target: Home Assistant Core 2026.11.3.** For beta downloads, open [Releases](https://github.com/Dayrusher/ha-heatzone-pilot/releases) and enable prereleases in HACS.
+**Current public beta: [0.4.0b2](https://github.com/Dayrusher/ha-heatzone-pilot/releases/tag/v0.4.0b2). Tested compatibility target: Home Assistant Core 2026.11.3.** For beta downloads, open [Releases](https://github.com/Dayrusher/ha-heatzone-pilot/releases) and enable prereleases in HACS.
 
 The interface supports English and German. Public documentation, contribution forms, and release descriptions are maintained in English.
 
@@ -18,6 +18,8 @@ The interface supports English and German. Public documentation, contribution fo
 - ST1820 display correction with a saved original calibration baseline, device read-back, and write limits. Deliberate manual offset changes bypass the automatic 15-minute interval from 0.3.0b6 onward.
 - Native climate, sensor, binary sensor, and summer-mode switch entities for dashboards and automations.
 - A live monitor, editable notification rules, configuration export, privacy-filtered diagnostics, and interactive temperature/humidity [history charts](docs/ENTITIES-AND-HISTORY.md).
+
+History includes a valve-state track below the curves: amber while open, gray while closed, and dashed when unknown. It follows the selected time range and retains short heating phases during chart reduction. This uses the existing valve binary sensor in Recorder, not measured heat flow.
 
 ## Operating modes
 
@@ -55,7 +57,7 @@ Home Assistant has no general public Shelly action for the required atomic relay
 
 No Python installation is needed on your PC. HACS manages the integration files. Inclusion in the default HACS repository list has not been claimed; use the custom repository above.
 
-For updates, read the release notes, create an HA backup, download the new version in HACS, and restart HA. **Keep the existing integration entry:** zone settings are stored separately from program files. Removing the integration entry deletes its saved configuration.
+For updates, read the release notes, create an HA backup, download the new version in HACS, and restart HA. Reload the entire HA browser tab afterward to replace any older frontend still running in that tab. **Keep the existing integration entry:** zone settings are stored separately from program files. Removing the integration entry deletes its saved configuration.
 
 Manual installation is also possible: extract `custom_components/heatzone_pilot` from the integration ZIP into your HA configuration directory, restart HA, and add the integration. Follow the [hardware-free user test](docs/ENDKUNDENTEST.md) before choosing active control.
 
@@ -77,7 +79,7 @@ Opening and renewal use the same relay state with `toggle_after`; renewal does n
 
 ## Validation status
 
-Version 0.4.0b1 passed **245 automated tests** and two additional isolated HA Core system scenarios. These cover domain logic, emulated device RPC, HA adapters, frontend behavior, and the installed ZIP through real HTTP/WebSocket/Recorder interfaces. [GitHub Actions](https://github.com/Dayrusher/ha-heatzone-pilot/actions) provides the published validation results, including HACS and Hassfest.
+Version 0.4.0b2 passed **252 automated tests** and two additional isolated HA Core system scenarios. These cover domain logic, emulated device RPC, HA adapters, frontend behavior, and the installed ZIP through real HTTP/WebSocket/Recorder interfaces. [GitHub Actions](https://github.com/Dayrusher/ha-heatzone-pilot/actions) provides the published validation results, including HACS and Hassfest.
 
 Short real Gen4 timer/reboot tests and ST1820 KVS checks are documented separately. The user confirmed relay switching, bidirectional setpoints, and ST1820 offset/display operation, and accepted the 24-hour timer item. Real HA and 1PM Gen3 software restarts and subsequent timer renewal were checked on 2 December without a thermal actuator. Humidity history uses the existing recorded sensor; no extra hardware is required. This is a public beta with a [specific hardware test plan](docs/HARDWARE-TESTPLAN.md), not a claim that every installation, firmware, or newer HA version has been validated.
 
@@ -108,8 +110,8 @@ For isolated Core tests, also install `home-assistant-frontend==20261028.8` and 
 
 ```sh
 python tools/package_release.py --output build
-python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.4.0b1-Integration.zip --config hzp-system-test --report build/core-initial.json
-python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.4.0b1-Integration.zip --config hzp-system-test --phase restart --report build/core-restart.json
+python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.4.0b2-Integration.zip --config hzp-system-test --report build/core-initial.json
+python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.4.0b2-Integration.zip --config hzp-system-test --phase restart --report build/core-restart.json
 ```
 
 The first phase needs an unused `hzp-system-*` directory; restart uses the same directory. The server binds only to `127.0.0.1:7183` and stops after the scenario. The real Shelly stack and external discovery are not started. The Windows test launcher is not a claim of supported production HA installation on Windows. Packaging excludes internal notes, personal configuration, downloaded dependencies, runtimes, and caches.

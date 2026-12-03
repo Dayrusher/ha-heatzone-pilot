@@ -371,6 +371,19 @@ class NotificationTests(unittest.TestCase):
 
 
 class EngineTests(unittest.TestCase):
+    def test_history_does_not_confirm_valve_state_while_actuator_is_unavailable(self):
+        e = Engine(simulation=True)
+        e.put_zone({"id": "a", "name": "A", "smoothing": 0, "min_off": 0})
+        e.simulated_input("a", {"wall": 19})
+        e.tick(1)
+        self.assertTrue(e.history["a"][-1]["opened"])
+        e.simulated_input("a", {"actuator_online": False})
+        e.tick(2)
+        self.assertIsNone(e.history["a"][-1]["opened"])
+        e.simulated_input("a", {"actuator_online": True})
+        e.tick(3)
+        self.assertTrue(e.history["a"][-1]["opened"])
+
     def test_starts_empty(self):
         e = Engine(simulation=True)
         self.assertEqual(e.snapshot()["zones"], [])

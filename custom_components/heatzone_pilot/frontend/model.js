@@ -1,5 +1,5 @@
 /** Pure view helpers. No network, dependencies, or Home Assistant internals. */
-import { CHART_LAYOUT, HISTORY_SERIES } from "./history.js";
+import { CHART_LAYOUT, HISTORY_SERIES, heatingIntervals } from "./history.js";
 export const esc = (value) =>
   String(value ?? "").replace(
     /[&<>"']/g,
@@ -441,6 +441,13 @@ export const TEXT = {
     wall: "ST1820-Messwert",
     humidity: "Luftfeuchtigkeit (%)",
     humidityHistory: "Luftfeuchtigkeit",
+    heatingHistory: "Heizphasen",
+    heatingTrack: "Heizen",
+    heatingOn: "Ventil offen",
+    heatingOff: "Ventil geschlossen",
+    heatingUnknown: "Zustand unbekannt",
+    heatingHistoryHelp:
+      "Die Spur unter den Kurven zeigt den Ventilzustand: farbig offen, grau geschlossen, gestrichelt unbekannt. Sie misst keinen tatsächlichen Wärmestrom.",
     wallTarget: "Sollwert am Wandgerät",
     online: "Temperaturquelle erreichbar",
     actorOnline: "Aktor erreichbar",
@@ -694,6 +701,13 @@ export const TEXT = {
     wall: "ST1820 reading",
     humidity: "Humidity (%)",
     humidityHistory: "Humidity",
+    heatingHistory: "Heating periods",
+    heatingTrack: "Heat",
+    heatingOn: "Valve open",
+    heatingOff: "Valve closed",
+    heatingUnknown: "State unknown",
+    heatingHistoryHelp:
+      "The track below the curves shows valve state: colored when open, gray when closed, dashed when unknown. It does not measure actual heat flow.",
     wallTarget: "Wall thermostat target",
     online: "Primary source online",
     actorOnline: "Actuator online",
@@ -802,13 +816,28 @@ export function chart(samples, lang = "de", bounds = null) {
   const values = samples
     .flatMap((s) => [s.temperature, s.target, s.wall])
     .filter((v) => typeof v === "number" && Number.isFinite(v));
-  if (!values.length && !samples.some((s) => validHumidity(s.humidity)))
+  if (
+    !values.length &&
+    !samples.some(
+      (s) => validHumidity(s.humidity) || typeof s.opened === "boolean",
+    )
+  )
     return "";
   const low = values.length ? Math.floor(Math.min(...values) - 0.5) : 0,
     high = values.length ? Math.ceil(Math.max(...values) + 0.5) : 1;
   const t0 = bounds?.start ?? samples[0].time,
     span = Math.max(1, (bounds?.end ?? samples.at(-1).time) - t0);
-  const { width, left, right, top, bottom } = CHART_LAYOUT;
+  const {
+    width,
+    height,
+    left,
+    right,
+    top,
+    bottom,
+    heatingTop,
+    heatingBottom,
+    timeY,
+  } = CHART_LAYOUT;
   const x = (t) => left + ((right - left) * (t - t0)) / span;
   const y = (v) =>
     bottom - ((bottom - top) * (v - low)) / Math.max(1, high - low);
@@ -856,10 +885,22 @@ export function chart(samples, lang = "de", bounds = null) {
             : { hour: "2-digit", minute: "2-digit" },
         )
       : duration(time - t0);
-    return `<text x="${x(time)}" y="204" text-anchor="${i === 0 ? "start" : i === 4 ? "end" : "middle"}">${esc(text)}</text>`;
+    return `<text x="${x(time)}" y="${timeY}" text-anchor="${i === 0 ? "start" : i === 4 ? "end" : "middle"}">${esc(text)}</text>`;
   }).join("");
-  return `<svg viewBox="0 0 ${width} 220" data-low="${low}" data-high="${high}" role="img" aria-label="${lang === "en" ? "Temperature and humidity history" : "Temperatur- und Luftfeuchtigkeitsverlauf"}">
+  const heating = heatingIntervals(samples, t0, t0 + span)
+    .map((interval) => {
+      const state =
+        interval.opened === true
+          ? "on"
+          : interval.opened === false
+            ? "off"
+            : "unknown";
+      return `<rect data-heating-state="${state}" x="${x(interval.start)}" y="${heatingTop}" width="${x(interval.end) - x(interval.start)}" height="${heatingBottom - heatingTop}" ${state === "unknown" ? 'fill="none" stroke="var(--hz-wall, #8a94a6)" stroke-dasharray="2 3"' : `fill="var(--hz-${state === "on" ? "target, #c68a27" : "wall, #8a94a6"})"${state === "off" ? ' opacity=".4"' : ""}`}/>`;
+    })
+    .join("");
+  return `<svg viewBox="0 0 ${width} ${height}" data-low="${low}" data-high="${high}" role="img" aria-label="${lang === "en" ? "Temperature, humidity and heating history" : "Temperatur-, Luftfeuchtigkeits- und Heizverlauf"}">
     <g fill="currentColor" font-size="11">${ticks}${timeTicks}</g>
+    <g data-series="heating" aria-label="${esc(TEXT[lang].heatingHistory)}"><text x="${left - 7}" y="${heatingBottom - 2}" text-anchor="end" fill="currentColor" font-size="10">${esc(TEXT[lang].heatingTrack)}</text>${heating}</g>
     <path d="${path("wall")}" fill="none" stroke="var(--hz-wall, #8a94a6)" stroke-width="1.5"/>
     <path d="${path("target")}" fill="none" stroke="var(--hz-target, #c68a27)" stroke-width="2" stroke-dasharray="5 4"/>
     <path d="${path("temperature")}" fill="none" stroke="var(--primary-color, #4d70e8)" stroke-width="2.5"/>

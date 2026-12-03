@@ -247,6 +247,9 @@ class HeatZoneManager:
         for zone in result["zones"]:
             zid = zone["config"]["id"]
             zone["history_entities"] = {}
+            valve_entity = registry.async_get_entity_id("binary_sensor", DOMAIN, f"{zid}_valve_open")
+            if valve_entity:
+                zone["history_entities"]["opened"] = {"entity_id": valve_entity, "unit": None}
             for key, sensor in (
                 ("temperature", "temperature"),
                 ("target", "target"),

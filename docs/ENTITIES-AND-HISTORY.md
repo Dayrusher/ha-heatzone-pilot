@@ -25,6 +25,8 @@ The primary reading sensor retains its existing unique ID when changing source t
 
 ## Open duration and opening cycles
 
+From **0.4.0b2**, History includes a heating track immediately below the numeric curves, using their exact time axis. Amber means valve open, gray means valve closed, and dashed gaps mean unknown. The tooltip includes the selected timestamp's valve state. The track is based on the registered **Valve open** binary sensor, including entity renames, initial state at the query boundary and unavailable/unknown reports. It does not infer heating from temperature rises or the room target. It does not measure physical heat flow or valve position. Every state transition is retained during chart reduction; short heating phases do not vanish in longer ranges. The existing Recorder retention/exclusions apply, and missing historical states cannot be reconstructed. Simulation uses its virtual valve history, carrying a known state across the selected period boundary.
+
 Counters work in real control and read-only monitoring. Cycles count observed closed-to-open transitions. An initially open observation after startup or reconnection does not invent a new cycle. Failed commands do not count.
 
 Duration is approximated from consecutive observations, capped by a known local shutdown deadline. Missing feedback breaks the interval; connection/HA outages are not backfilled as open. These totals are neither physical valve measurements nor heat-meter readings.

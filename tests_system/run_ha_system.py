@@ -314,12 +314,16 @@ async def scenario(args):
                     )
                     assert state["history_available"]
                     entities = state["zones"][0]["history_entities"]
-                    assert set(entities) == {"temperature", "target", "wall", "humidity"}
+                    assert set(entities) == {"temperature", "target", "wall", "humidity", "opened"}
                     from homeassistant.helpers import entity_registry as er
 
                     registry = er.async_get(hass)
                     registry.async_update_entity(
                         entities["humidity"]["entity_id"], new_entity_id="sensor.hzp_system_humidity_renamed"
+                    )
+                    registry.async_update_entity(
+                        entities["opened"]["entity_id"],
+                        new_entity_id="binary_sensor.hzp_system_valve_renamed",
                     )
                     await wait_for(
                         hass,
@@ -331,6 +335,10 @@ async def scenario(args):
                     assert entities["humidity"] == {
                         "entity_id": "sensor.hzp_system_humidity_renamed",
                         "unit": "%",
+                    }
+                    assert entities["opened"] == {
+                        "entity_id": "binary_sensor.hzp_system_valve_renamed",
+                        "unit": None,
                     }
                     for key in ("filtered", "deviation", "blocked"):
                         entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"system_a_{key}")
@@ -362,6 +370,11 @@ async def scenario(args):
                     passed(
                         "real Recorder returns temperature and renamed humidity history with percent units through authenticated WebSocket"
                     )
+                    assert {row["s"] for row in history["result"][entities["opened"]["entity_id"]]} >= {
+                        "on",
+                        "off",
+                    }, history
+                    passed("real Recorder returns renamed valve binary history with open and closed states")
                     stale = await admin.request(
                         DOMAIN + "/request",
                         action="target",

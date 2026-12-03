@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0b2 — 2026-12-03
+
+- Add a valve-state heating track below History curves: amber open, gray closed, dashed unknown, with tooltip state and a shared time axis.
+- Resolve the existing Valve open binary sensor through its registered entity ID, including renames and Recorder's initial state. Preserve every binary transition during long-range chart reduction.
+- Support the same track and period clipping in both simulators; unavailable actuator feedback stays unknown.
+- Cover interval clipping, missing/invalid states, one-second phases, tooltip states, registry renames, and actual binary Recorder history in isolated Core tests. No personal HA or real device changes.
+
 ## 0.4.0b1 — 2026-12-03
 
 - Support standalone HA temperature sensors and other HA thermostats, with independent optional humidity and configurable battery report age. Store local targets or optionally synchronize generic climates through HA. Preserve legacy ST1820 behavior and restrict calibration RPC to ST1820 mode.

@@ -535,8 +535,8 @@ dd {
 }
 .chart-crosshair {
   position: absolute;
-  top: 13.6%;
-  bottom: 20.4%;
+  top: 12.5%;
+  bottom: 16.67%;
   border-left: 1px dashed var(--primary-text-color, #777);
   pointer-events: none;
 }
@@ -605,6 +605,26 @@ dd {
 }
 .legend .humidity-line:before {
   background: var(--hz-humidity);
+}
+.legend .heating-on:before,
+.chart-tooltip .heating-on:before {
+  background: var(--hz-target);
+  height: 8px;
+  border-radius: 0;
+}
+.legend .heating-off:before,
+.chart-tooltip .heating-off:before {
+  background: var(--hz-wall);
+  opacity: 0.4;
+  height: 8px;
+  border-radius: 0;
+}
+.legend .heating-unknown:before,
+.chart-tooltip .heating-unknown:before {
+  background: transparent;
+  border: 1px dashed var(--hz-wall);
+  height: 8px;
+  border-radius: 0;
 }
 svg {
   width: 100%;

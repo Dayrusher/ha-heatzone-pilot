@@ -5,6 +5,8 @@ import {
   mergeHistory,
   nearestSample,
   reduceHistory,
+  heatingIntervals,
+  clipHistory,
 } from "../custom_components/heatzone_pilot/frontend/history.js";
 import { chart } from "../custom_components/heatzone_pilot/frontend/model.js";
 
@@ -160,4 +162,108 @@ test("render reduction preserves spikes, gaps and end points", () => {
   assert.equal(reduced[0].time, 0);
   assert.equal(reduced.at(-1).time, 9999);
   assert.match(chart(reduced, "de", { start: 0, end: 10000 }), /data-low=/);
+});
+
+test("valve Recorder history keeps initial state, exact edges and unknown gaps", () => {
+  const samples = mergeHistory(
+    {
+      "binary_sensor.renamed": [
+        { s: "on", lu: -10 },
+        { s: "off", lu: 10 },
+        { s: "unavailable", lu: 20 },
+        { s: "unknown", lu: 25 },
+        { s: "on", lu: 30 },
+        { s: "0", lu: 35 },
+        { s: "off", lu: 40 },
+        { s: "on", lu: 60 },
+      ],
+    },
+    { opened: { entity_id: "binary_sensor.renamed", unit: null } },
+    0,
+    50,
+  );
+  assert.deepEqual(heatingIntervals(samples, 0, 50), [
+    { start: 0, end: 10, opened: true },
+    { start: 10, end: 20, opened: false },
+    { start: 20, end: 30, opened: null },
+    { start: 30, end: 35, opened: true },
+    { start: 35, end: 40, opened: null },
+    { start: 40, end: 50, opened: false },
+  ]);
+});
+
+test("heating intervals clip to bounds and do not invent states before observations", () => {
+  const samples = [
+    { time: 15, opened: true },
+    { time: 25, opened: false },
+    { time: 30, opened: false },
+  ];
+  assert.deepEqual(heatingIntervals(samples, 10, 40), [
+    { start: 10, end: 15, opened: null },
+    { start: 15, end: 25, opened: true },
+    { start: 25, end: 40, opened: false },
+  ]);
+  assert.deepEqual(heatingIntervals(samples, 20, 23), [
+    { start: 20, end: 23, opened: true },
+  ]);
+  assert.deepEqual(heatingIntervals([], 0, 10), [
+    { start: 0, end: 10, opened: null },
+  ]);
+  assert.deepEqual(heatingIntervals(samples, 10, 10), []);
+});
+
+test("binary edges and one-second heating phases survive large history reduction", () => {
+  const samples = Array.from({ length: 10000 }, (_, time) => ({
+    time,
+    temperature: 20,
+    opened: false,
+  }));
+  for (const [time, opened] of [
+    [501, true],
+    [502, false],
+    [511, null],
+    [512, false],
+    [9000, true],
+    [9001, false],
+  ])
+    samples[time].opened = opened;
+  const reduced = reduceHistory(samples, 10);
+  assert.deepEqual(
+    heatingIntervals(reduced, 0, 9999),
+    heatingIntervals(samples, 0, 9999),
+  );
+  assert.ok(reduced.length < 500);
+});
+
+test("heating-only charts render colored, closed and unknown timeline sections", () => {
+  const svg = chart(
+    [
+      { time: 0, opened: true },
+      { time: 10, opened: false },
+      { time: 20, opened: null },
+      { time: 30, opened: true },
+    ],
+    "en",
+    { start: 0, end: 40 },
+  );
+  assert.match(svg, /data-series="heating"/);
+  assert.equal((svg.match(/data-heating-state="on"/g) || []).length, 2);
+  assert.match(svg, /data-heating-state="off"/);
+  assert.match(svg, /data-heating-state="unknown"[^>]+fill="none"/);
+  assert.doesNotMatch(svg, /NaN|undefined/);
+});
+
+test("simulator period clipping carries the prior valve state and preserves missing prehistory", () => {
+  const samples = [
+    { time: 10, temperature: 20, opened: true },
+    { time: 30, temperature: 21, opened: false },
+  ];
+  const clipped = clipHistory(samples, 20, 40);
+  assert.deepEqual(heatingIntervals(clipped, 20, 40), [
+    { start: 20, end: 30, opened: true },
+    { start: 30, end: 40, opened: false },
+  ]);
+  assert.equal(clipped[0].temperature, 20);
+  assert.equal(clipHistory(samples, 0, 40)[0].opened, null);
+  assert.deepEqual(clipHistory(samples, 0, 5), []);
 });

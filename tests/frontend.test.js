@@ -305,8 +305,22 @@ test("chart pointer shows timestamp and values, clamps tooltip and hides missing
     start: 0,
     end: 100,
     samples: [
-      { time: 0, temperature: 20, target: 21, wall: 22, humidity: 0 },
-      { time: 100, temperature: 23, target: 21, wall: null, humidity: 50 },
+      {
+        time: 0,
+        temperature: 20,
+        target: 21,
+        wall: 22,
+        humidity: 0,
+        opened: true,
+      },
+      {
+        time: 100,
+        temperature: 23,
+        target: 21,
+        wall: null,
+        humidity: 50,
+        opened: false,
+      },
     ],
   };
   view._chartPointer({
@@ -319,18 +333,22 @@ test("chart pointer shows timestamp and values, clamps tooltip and hides missing
   assert.match(tooltip.innerHTML, /21.0 °C/);
   assert.match(tooltip.innerHTML, /Luftfeuchtigkeit/);
   assert.match(tooltip.innerHTML, /50.0 %/);
+  assert.match(tooltip.innerHTML, /Ventil geschlossen/);
   assert.equal(points.humidity.attributes.cy, 102.5);
   assert.equal(points.temperature.attributes.cy, 59);
   assert.equal(parseFloat(line.style.left), (755 / 820) * 100);
   assert.equal(points.wall.style.display, "none");
   assert.ok(parseFloat(tooltip.style.left) <= 770);
   view._showChartPoint(0);
+  assert.match(tooltip.innerHTML, /Ventil offen/);
   assert.match(tooltip.innerHTML, /0.0 %/);
   assert.equal(points.humidity.attributes.cy, 175);
   view._plot.samples[0].humidity = null;
+  view._plot.samples[0].opened = null;
   view._showChartPoint(0);
   assert.equal(points.humidity.style.display, "none");
   assert.match(tooltip.innerHTML, /humidity-line[^]*?<b>—<\/b>/);
+  assert.match(tooltip.innerHTML, /Zustand unbekannt/);
   view._hideChartPoint();
   assert.equal(tooltip.hidden, true);
 });

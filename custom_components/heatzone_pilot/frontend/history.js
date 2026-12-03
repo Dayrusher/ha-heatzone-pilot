@@ -2,10 +2,14 @@
 export const HISTORY_SERIES = ["temperature", "target", "wall", "humidity"];
 export const CHART_LAYOUT = {
   width: 820,
+  height: 240,
   left: 45,
   right: 755,
   top: 30,
   bottom: 175,
+  heatingTop: 188,
+  heatingBottom: 200,
+  timeY: 224,
 };
 export const HISTORY_PERIODS = [
   "1h",
@@ -85,13 +89,17 @@ export function mergeHistory(result, entities, start, end) {
         } else if (unit === "°F") value = (value - 32) / 1.8;
         else if (unit === "K") value -= 273.15;
       } else value = null;
+      if (key === "opened")
+        value = raw === "on" ? true : raw === "off" ? false : null;
       if (Number.isFinite(time) && time <= end)
         events.push({ time, key, value });
     }
   }
   if (!events.length) return [];
   events.sort((a, b) => a.time - b.time);
-  const values = Object.fromEntries(HISTORY_SERIES.map((key) => [key, null]));
+  const values = Object.fromEntries(
+    [...HISTORY_SERIES, "opened"].map((key) => [key, null]),
+  );
   const samples = [{ time: start, ...values }];
   for (const event of events) {
     values[event.key] = event.value;
@@ -122,6 +130,14 @@ export function nearestSample(samples, time) {
 export function reduceHistory(samples, buckets = 600) {
   if (samples.length <= buckets * 2) return samples;
   const selected = new Set([0, samples.length - 1]);
+  // Keep every binary edge: a short heating phase must never disappear into
+  // the temperature reduction, or move to the edge of a reduction bucket.
+  for (let i = 1; i < samples.length; i++) {
+    if ((samples[i].opened ?? null) !== (samples[i - 1].opened ?? null)) {
+      selected.add(i - 1);
+      selected.add(i);
+    }
+  }
   const stride = Math.ceil(samples.length / buckets);
   for (let begin = 0; begin < samples.length; begin += stride) {
     const end = Math.min(samples.length, begin + stride);
@@ -149,4 +165,47 @@ export function reduceHistory(samples, buckets = 600) {
     }
   }
   return [...selected].sort((a, b) => a - b).map((i) => samples[i]);
+}
+
+export function heatingIntervals(samples, start, end) {
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start)
+    return [];
+  const result = [];
+  let cursor = start,
+    opened = null;
+  const append = (stop) => {
+    if (stop <= cursor) return;
+    const last = result.at(-1);
+    if (last && last.opened === opened) last.end = stop;
+    else result.push({ start: cursor, end: stop, opened });
+    cursor = stop;
+  };
+  for (const sample of samples
+    .filter((s) => Number.isFinite(s.time) && s.time <= end)
+    .sort((a, b) => a.time - b.time)) {
+    if (sample.time > start) append(sample.time);
+    opened = typeof sample.opened === "boolean" ? sample.opened : null;
+  }
+  append(end);
+  return result;
+}
+
+export function clipHistory(samples, start, end) {
+  if (!samples.some((s) => s.time <= end)) return [];
+  const result = [
+    {
+      time: start,
+      ...Object.fromEntries(
+        [...HISTORY_SERIES, "opened"].map((k) => [k, null]),
+      ),
+    },
+  ];
+  for (const sample of samples) {
+    if (!Number.isFinite(sample.time) || sample.time > end) continue;
+    const point = { ...sample, time: Math.max(start, sample.time) };
+    if (result.at(-1).time === point.time) result[result.length - 1] = point;
+    else result.push(point);
+  }
+  if (result.at(-1).time < end) result.push({ ...result.at(-1), time: end });
+  return result;
 }

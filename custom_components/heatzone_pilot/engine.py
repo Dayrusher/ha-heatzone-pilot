@@ -372,7 +372,9 @@ class Engine:
                 "target": state.target,
                 "wall": inp.get("wall_reported", inp.get("wall")),
                 "humidity": inp.get("humidity") if z.humidity_sensor or wall_online else None,
-                "opened": state.opened,
+                "opened": state.opened
+                if inp.get("actuator_online") and self.executions.get(zid, {}).get("status") != "error"
+                else None,
             }
             if hist and hist[-1]["time"] == now:
                 hist[-1] = sample

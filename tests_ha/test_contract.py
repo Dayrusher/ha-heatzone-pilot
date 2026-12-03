@@ -43,6 +43,23 @@ transport_module = importlib.import_module("custom_components.heatzone_pilot.nat
 
 
 class HaContractTests(unittest.IsolatedAsyncioTestCase):
+    async def test_history_resolves_renamed_valve_binary_entity_without_numeric_unit(self):
+        entry = SimpleNamespace(data={"mode": "simulation"}, entry_id="hzp-history-valve")
+        manager = manager_module.HeatZoneManager(self.hass, entry)
+        manager.engine.put_zone({"id": "a", "name": "A"})
+        registry = SimpleNamespace(
+            async_get_entity_id=lambda domain, platform, unique: (
+                "binary_sensor.renamed_valve"
+                if domain == "binary_sensor" and unique == "a_valve_open"
+                else None
+            )
+        )
+        with patch.object(manager_module.er, "async_get", return_value=registry):
+            self.assertEqual(
+                manager.snapshot()["zones"][0]["history_entities"]["opened"],
+                {"entity_id": "binary_sensor.renamed_valve", "unit": None},
+            )
+
     async def test_history_resolves_renamed_humidity_entity_and_percent_unit(self):
         entry = SimpleNamespace(data={"mode": "simulation"}, entry_id="hzp-history")
         manager = manager_module.HeatZoneManager(self.hass, entry)

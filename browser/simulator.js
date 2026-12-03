@@ -519,7 +519,7 @@ class SimController {
   }
 }
 export class BrowserSimulator {
-  constructor(version = "0.4.0b1") {
+  constructor(version = "0.4.0b2") {
     this.version = version;
     this.zones = new Map();
     this.summer = false;
@@ -801,7 +801,7 @@ export class BrowserSimulator {
           z.config.humidity_sensor || z.inputs.wall_online
             ? z.inputs.humidity
             : null,
-        opened: s.opened,
+        opened: z.inputs.actuator_online ? s.opened : null,
       };
       if (z.history.at(-1)?.time === now)
         z.history[z.history.length - 1] = sample;

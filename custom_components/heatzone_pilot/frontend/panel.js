@@ -17,6 +17,7 @@ import {
   mergeHistory,
   nearestSample,
   reduceHistory,
+  clipHistory,
 } from "./history.js";
 import { VENTILATION_DEFAULTS, VENTILATION_FIELDS } from "./ventilation.js";
 
@@ -489,9 +490,11 @@ export class HeatZonePilotPanel extends HTMLElement {
       data = bounds
         ? {
             ...bounds,
-            samples: z.history
-              .map((s) => ({ ...s, time: anchor + s.time }))
-              .filter((s) => s.time >= bounds.start && s.time <= bounds.end),
+            samples: clipHistory(
+              z.history.map((s) => ({ ...s, time: anchor + s.time })),
+              bounds.start,
+              bounds.end,
+            ),
           }
         : null;
     }
@@ -524,7 +527,7 @@ export class HeatZonePilotPanel extends HTMLElement {
     return `<div class="section-head"><h1>${esc(this.t("history"))}</h1>${this._zonePicker()}</div>${this._simulationTools()}
       <section class="card"><h2>${esc(z.config.name)}</h2>${controls}${custom}<p class="subtle">${Number.isFinite(data?.start) ? esc(`${new Date(data.start * 1000).toLocaleString(this._lang)} – ${new Date(data.end * 1000).toLocaleString(this._lang)}`) : ""}</p>
       ${svg ? `<div class="history-chart" tabindex="0" role="group" aria-label="${esc(this.t("chartHelp"))}">${svg}<div class="chart-crosshair" hidden></div><div class="chart-tooltip" role="status" hidden></div></div><p class="subtle">${esc(this.t("chartHelp"))}</p>` : `<p role="status">${esc(message)}</p>`}
-      <div class="legend"><span class="control-line">${esc(this.t("actual"))}</span><span class="target-line">${esc(this.t("target"))}</span><span class="wall-line">${esc(this._wallLabel(z.config))}</span><span class="humidity-line">${esc(this.t("humidityHistory"))}</span></div><p class="subtle">${esc(this.t("recorder"))}</p></section>`;
+      <div class="legend"><span class="control-line">${esc(this.t("actual"))}</span><span class="target-line">${esc(this.t("target"))}</span><span class="wall-line">${esc(this._wallLabel(z.config))}</span><span class="humidity-line">${esc(this.t("humidityHistory"))}</span><span class="heating-on">${esc(this.t("heatingOn"))}</span><span class="heating-off">${esc(this.t("heatingOff"))}</span><span class="heating-unknown">${esc(this.t("heatingUnknown"))}</span></div><p class="subtle">${esc(this.t("heatingHistoryHelp"))}</p><p class="subtle">${esc(this.t("recorder"))}</p></section>`;
   }
   _historyKey() {
     return JSON.stringify([
@@ -635,6 +638,8 @@ export class HeatZonePilotPanel extends HTMLElement {
       svg = wrapper.querySelector("svg");
     crosshair.hidden = tooltip.hidden = false;
     crosshair.style.left = `${(x / CHART_LAYOUT.width) * 100}%`;
+    crosshair.style.top = `${(CHART_LAYOUT.top / CHART_LAYOUT.height) * 100}%`;
+    crosshair.style.bottom = `${(1 - CHART_LAYOUT.heatingBottom / CHART_LAYOUT.height) * 100}%`;
     tooltip.style.left = `${Math.max(0, Math.min(wrapper.clientWidth - Math.min(230, wrapper.clientWidth), (x / CHART_LAYOUT.width) * wrapper.clientWidth + (x > CHART_LAYOUT.width / 2 ? -240 : 12)))}px`;
     tooltip.innerHTML = `<strong>${esc(new Date(sample.time * 1000).toLocaleString(this._lang))}</strong>${[
       ["temperature", "actual", "control-line"],
@@ -646,7 +651,9 @@ export class HeatZonePilotPanel extends HTMLElement {
         ([key, title, css]) =>
           `<div><span class="${css}">${esc(key === "wall" ? this._wallLabel(this.zone.config) : this.t(title))}</span><b>${key === "humidity" ? humidity(sample[key]) : temperature(sample[key])}</b></div>`,
       )
-      .join("")}`;
+      .join(
+        "",
+      )}<div><span class="heating-${sample.opened === true ? "on" : sample.opened === false ? "off" : "unknown"}">${esc(this.t("heatingHistory"))}</span><b>${esc(this.t(sample.opened === true ? "heatingOn" : sample.opened === false ? "heatingOff" : "heatingUnknown"))}</b></div>`;
     tooltip.style.top = `${Math.max(8, Math.min(wrapper.clientHeight - (tooltip.offsetHeight || 180) - 8, (this._chartPointerY ?? 0) + 10))}px`;
     const low = Number(svg.dataset.low),
       high = Number(svg.dataset.high);

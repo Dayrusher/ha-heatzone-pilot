@@ -1,7 +1,7 @@
 """Shared constants for HeatZone Pilot."""
 
 DOMAIN = "heatzone_pilot"
-VERSION = "0.4.0b1"
+VERSION = "0.4.0b2"
 PANEL_PATH = "heatzone-pilot"
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 SIGNAL_ZONES = f"{DOMAIN}_zones"
