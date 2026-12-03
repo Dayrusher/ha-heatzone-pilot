@@ -17,17 +17,25 @@ def build(output):
     history = (FRONTEND / "history.js").read_text(encoding="utf-8")
     panel = (FRONTEND / "panel.js").read_text(encoding="utf-8")
     simulator = (ROOT / "browser/simulator.js").read_text(encoding="utf-8")
+    ventilation = (FRONTEND / "ventilation.js").read_text(encoding="utf-8")
+    simulator, simulator_imports = re.subn(
+        r'^import \{.*?\} from "\.\./custom_components/heatzone_pilot/frontend/ventilation.js";\s*',
+        "",
+        simulator,
+        flags=re.S | re.M,
+    )
+    assert simulator_imports == 1
     model, model_imports = re.subn(r'^import \{.*?\} from "\./history.js";\s*', "", model, flags=re.S | re.M)
     assert model_imports == 1
     panel, imports = re.subn(
-        r'^import \{.*?\} from "\./(?:model|history).js";\s*', "", panel, flags=re.S | re.M
+        r'^import \{.*?\} from "\./(?:model|history|ventilation).js";\s*', "", panel, flags=re.S | re.M
     )
-    assert imports == 2
+    assert imports == 3
     stylesheet = '<link rel="stylesheet" href="${new URL("panel.css", import.meta.url).href}">'
     assert panel.count(stylesheet) == 1
     panel = panel.replace(stylesheet, "<style>${OFFLINE_CSS}</style>")
     script = "\n".join(
-        re.sub(r"^export ", "", part, flags=re.M) for part in (simulator, history, model, panel)
+        re.sub(r"^export ", "", part, flags=re.M) for part in (ventilation, simulator, history, model, panel)
     )
     script = "const OFFLINE_CSS = " + json.dumps(css, ensure_ascii=False) + ";\n" + script
     script += """

@@ -18,6 +18,7 @@ import {
   nearestSample,
   reduceHistory,
 } from "./history.js";
+import { VENTILATION_DEFAULTS, VENTILATION_FIELDS } from "./ventilation.js";
 
 const ISSUE_TYPES = [
   "reference_partial",
@@ -30,6 +31,12 @@ const DEFAULTS = {
   name: "",
   group: "",
   thermostat: "",
+  source_kind: "st1820",
+  temperature_sensor: "",
+  humidity_sensor: "",
+  source_max_age: 10800,
+  sync_target: true,
+  ventilation: structuredClone(VENTILATION_DEFAULTS),
   actuator: "",
   references: [],
   polarity: "NC",
@@ -53,6 +60,7 @@ const SCALE = {
   min_off: 60,
   smoothing: 60,
   max_age: 60,
+  source_max_age: 60,
   lease_seconds: 3600,
   renew_seconds: 60,
 };
@@ -92,6 +100,15 @@ export class HeatZonePilotPanel extends HTMLElement {
     });
     this.shadowRoot.addEventListener("click", (e) => this._click(e));
     this.shadowRoot.addEventListener("change", (e) => {
+      if (
+        this._dialog?.kind === "wizard" &&
+        this._dialog.step === 1 &&
+        ["source_kind", "thermostat"].includes(e.target.name)
+      ) {
+        this._collectWizard(false);
+        this._render();
+        return;
+      }
       if (e.target.name === "language") {
         this._lang = e.target.value;
         this._render();
@@ -314,7 +331,8 @@ export class HeatZonePilotPanel extends HTMLElement {
       ${z.sync?.failed_target != null ? `<div class="inline-note" role="status">${esc(this.t("failedTarget"))}: ${temperature(z.sync.failed_target)}</div>` : ""}
       <div class="state"><span class="dot ${s.opened ? "warm" : ""}"></span>${esc(this.l(s.reason))}</div>
       ${s.temperature.issue ? `<div class="inline-note ${s.temperature.severity === "alarm" ? "alarm" : ""}">${esc(this.l(s.temperature.issue))}</div>` : ""}
-      <div class="card-actions">${this._button(`target:${c.id}`, this.t("target"), !sim ? "disabled" : "")}${this._button(`edit:${c.id}`, this.t("edit"))}${this._button(`live:${c.id}`, this.t("live"))}</div>
+      ${c.ventilation?.enabled ? `<div class="inline-note">${esc(this.t("vent_status_" + (z.ventilation?.status ?? "learning")))}${z.ventilation?.active ? ` · ${duration(z.ventilation.elapsed)}` : ""}${z.ventilation?.heating_paused ? ` · ${esc(this.t("ventPaused"))}` : ""}</div>` : ""}
+      <div class="card-actions">${this._button(`target:${c.id}`, this.t("target"), !sim ? "disabled" : "")}${this._button(`edit:${c.id}`, this.t("edit"))}${this._button(`live:${c.id}`, this.t("live"))}${this._button(`ventilation:${c.id}`, this.t("ventilation"))}</div>
       ${this._page === "zones" ? `<div class="card-actions">${this._button(`delete:${c.id}`, this.t("remove"), 'class="danger"')}</div>` : ""}</article>`;
   }
   _zonePicker() {
@@ -338,6 +356,25 @@ export class HeatZonePilotPanel extends HTMLElement {
     return this._state.catalog?.actuators.find(
       (item) => item.entity_id === config.actuator,
     );
+  }
+  _wallLabel(config) {
+    return this.t(
+      (config.source_kind ?? "st1820") === "st1820" ? "wall" : "primaryReading",
+    );
+  }
+  _sourceHasTarget(config) {
+    return (
+      (config.source_kind ?? "st1820") === "st1820" ||
+      (config.source_kind === "climate" && config.sync_target)
+    );
+  }
+  _primaryReview(config) {
+    const sensor = config.source_kind === "sensor",
+      entity = sensor ? config.temperature_sensor : config.thermostat;
+    const list = sensor
+      ? this._state.catalog.sensors
+      : this._state.catalog.thermostats;
+    return `<div><dt>${esc(this.t(sensor ? "temperatureSensor" : config.source_kind === "climate" ? "genericThermostat" : "thermostat"))}</dt><dd>${esc(list.find((x) => x.entity_id === entity)?.name || entity)}</dd></div>`;
   }
   _actorNote(config) {
     if (this._state.simulation) return "";
@@ -398,11 +435,34 @@ export class HeatZonePilotPanel extends HTMLElement {
       ["failedTarget", temperature(z.sync.failed_target)],
       ["hours", duration(s.heating_seconds)],
       ["cycles", s.cycles],
+      [
+        "ventilation",
+        this.t("vent_status_" + (z.ventilation?.status ?? "disabled")),
+      ],
+      ["ventDuration", duration(z.ventilation?.elapsed)],
+      [
+        "ventAbsolute",
+        z.ventilation?.absolute_humidity == null
+          ? "—"
+          : `${z.ventilation.absolute_humidity.toFixed(2)} g/m³`,
+      ],
+      ["ventSampleAge", duration(z.ventilation?.sample_age)],
+      ["ventPauseRemaining", duration(z.ventilation?.pause_remaining)],
     ];
     return `<div class="section-head"><h1>${esc(this.t("live"))}</h1>${this._zonePicker()}</div>${this._simulationTools()}${this._actorNote(z.config)}
       <div class="live-grid"><section class="card"><div class="card-top"><h2>${esc(z.config.name)}</h2><span class="badge">${esc(z.config.polarity)}</span></div>
       <div class="metric-grid"><div><small>${esc(this.t("actual"))}</small><div class="temp">${temperature(s.temperature.value)}</div></div><div><small>${esc(this.t("target"))}</small><div class="temp secondary">${temperature(s.target)}</div></div></div>
-      <div class="decision">${esc(this.l(s.reason))}</div><dl>${rows.map(([key, value]) => `<div><dt>${esc(this.t(key))}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl></section>
+      <div class="decision">${esc(this.l(s.reason))}</div><dl>${rows
+        .filter(
+          ([key]) =>
+            (z.config.source_kind ?? "st1820") === "st1820" ||
+            !["deviceOffset", "calibration"].includes(key),
+        )
+        .map(
+          ([key, value]) =>
+            `<div><dt>${esc(key === "wall" ? this._wallLabel(z.config) : this.t(key))}</dt><dd>${esc(value)}</dd></div>`,
+        )
+        .join("")}</dl></section>
       <section class="card"><h2>${esc(this.t("events"))}</h2>${this._events(z.config.id)}</section></div>`;
   }
   _events(zoneId = null) {
@@ -464,7 +524,7 @@ export class HeatZonePilotPanel extends HTMLElement {
     return `<div class="section-head"><h1>${esc(this.t("history"))}</h1>${this._zonePicker()}</div>${this._simulationTools()}
       <section class="card"><h2>${esc(z.config.name)}</h2>${controls}${custom}<p class="subtle">${Number.isFinite(data?.start) ? esc(`${new Date(data.start * 1000).toLocaleString(this._lang)} – ${new Date(data.end * 1000).toLocaleString(this._lang)}`) : ""}</p>
       ${svg ? `<div class="history-chart" tabindex="0" role="group" aria-label="${esc(this.t("chartHelp"))}">${svg}<div class="chart-crosshair" hidden></div><div class="chart-tooltip" role="status" hidden></div></div><p class="subtle">${esc(this.t("chartHelp"))}</p>` : `<p role="status">${esc(message)}</p>`}
-      <div class="legend"><span class="control-line">${esc(this.t("actual"))}</span><span class="target-line">${esc(this.t("target"))}</span><span class="wall-line">${esc(this.t("wall"))}</span><span class="humidity-line">${esc(this.t("humidityHistory"))}</span></div><p class="subtle">${esc(this.t("recorder"))}</p></section>`;
+      <div class="legend"><span class="control-line">${esc(this.t("actual"))}</span><span class="target-line">${esc(this.t("target"))}</span><span class="wall-line">${esc(this._wallLabel(z.config))}</span><span class="humidity-line">${esc(this.t("humidityHistory"))}</span></div><p class="subtle">${esc(this.t("recorder"))}</p></section>`;
   }
   _historyKey() {
     return JSON.stringify([
@@ -584,7 +644,7 @@ export class HeatZonePilotPanel extends HTMLElement {
     ]
       .map(
         ([key, title, css]) =>
-          `<div><span class="${css}">${esc(this.t(title))}</span><b>${key === "humidity" ? humidity(sample[key]) : temperature(sample[key])}</b></div>`,
+          `<div><span class="${css}">${esc(key === "wall" ? this._wallLabel(this.zone.config) : this.t(title))}</span><b>${key === "humidity" ? humidity(sample[key]) : temperature(sample[key])}</b></div>`,
       )
       .join("")}`;
     tooltip.style.top = `${Math.max(8, Math.min(wrapper.clientHeight - (tooltip.offsetHeight || 180) - 8, (this._chartPointerY ?? 0) + 10))}px`;
@@ -658,7 +718,7 @@ export class HeatZonePilotPanel extends HTMLElement {
       const z = this.zone,
         inp = z.inputs;
       title = this.t("input");
-      content = `<div class="form-grid">${this._field("wall", this.t("wall"), inp.wall ?? 21, { min: -40, max: 85 })}${this._field("target", this.t("wallTarget"), inp.target ?? 21, { min: z.config.min_target, max: z.config.max_target, step: z.config.target_step })}${this._field("humidity", this.t("humidity"), inp.humidity ?? 45, { min: 0, max: 100 })}</div>${this._check("wall_online", this.t("online"), inp.wall_online)}${this._check("actuator_online", this.t("actorOnline"), inp.actuator_online)}
+      content = `<div class="form-grid">${this._field("wall", this._wallLabel(z.config), inp.wall ?? 21, { min: -40, max: 85 })}${this._sourceHasTarget(z.config) ? this._field("target", this.t("wallTarget"), inp.target ?? 21, { min: z.config.min_target, max: z.config.max_target, step: z.config.target_step }) : ""}${this._field("humidity", this.t("humidity"), inp.humidity ?? 45, { min: 0, max: 100 })}</div>${this._check("wall_online", this.t("online"), inp.wall_online)}${this._check("actuator_online", this.t("actorOnline"), inp.actuator_online)}
         ${z.config.references.map((ref, i) => `<div class="reference-input">${this._field(`ref_${i}`, `${this.t("reference")} ${i + 1}`, inp.references[ref] ?? 21, { min: -40, max: 85 })}${this._check(`fail_${i}`, this.t("unavailable"), inp.references[ref] == null)}</div>`).join("")}`;
       actions = this._button("sim:save", this.t("save"), 'class="primary"');
     } else if (d.kind === "delete") {
@@ -670,6 +730,12 @@ export class HeatZonePilotPanel extends HTMLElement {
         'class="danger"',
       );
     } else if (d.kind === "notifications") return this._notificationDialog();
+    else if (d.kind === "ventilation")
+      return this._modal(
+        this.t("ventilation"),
+        `<form id="ventilationForm">${this._ventilationFields(d.config)}</form>`,
+        `${this._button("cancel", this.t("cancel"))}${this._button("ventilation:save", this.t("save"), 'class="primary"')}`,
+      );
     return this._modal(
       title,
       `<form id="dialogForm">${content}</form>`,
@@ -688,22 +754,70 @@ export class HeatZonePilotPanel extends HTMLElement {
       body = `${this._field("name", this.t("name"), c.name, { type: "text" })}${this._field("group", this.t("group"), c.group, { type: "text", required: false })}`;
     if (d.step === 1) {
       const catalog = this._state.catalog;
-      body = sim
-        ? `<p class="notice">${esc(this.t("virtualHardware"))}</p>`
-        : [
-            ["thermostat", "thermostats"],
-            ["actuator", "actuators"],
-          ]
-            .map(([key, list]) =>
-              this._select(key, this.t(key), c[key], [
-                { value: "", label: this.t("select") },
-                ...catalog[list].map((x) => ({
-                  value: x.entity_id,
-                  label: `${x.name} · ${x.entity_id}`,
-                })),
-              ]),
-            )
-            .join("");
+      body = this._select(
+        "source_kind",
+        this.t("sourceKind"),
+        c.source_kind ?? "st1820",
+        ["st1820", "climate", "sensor"].map((value) => ({
+          value,
+          label: this.t("source_" + value),
+        })),
+      );
+      if (sim)
+        body += `<p class="notice">${esc(this.t("virtualHardware"))}</p>`;
+      else {
+        const sensor = c.source_kind === "sensor",
+          list = sensor
+            ? catalog.sensors
+            : catalog.thermostats.filter(
+                (x) => c.source_kind !== "st1820" || x.st1820 !== false,
+              );
+        body += this._select(
+          sensor ? "temperature_sensor" : "thermostat",
+          this.t(
+            sensor
+              ? "temperatureSensor"
+              : c.source_kind === "climate"
+                ? "genericThermostat"
+                : "thermostat",
+          ),
+          sensor ? c.temperature_sensor : c.thermostat,
+          [
+            { value: "", label: this.t("select") },
+            ...list.map((x) => ({
+              value: x.entity_id,
+              label: `${x.name} · ${x.entity_id}`,
+            })),
+          ],
+        );
+        body += this._select(
+          "humidity_sensor",
+          this.t("humiditySensor"),
+          c.humidity_sensor ?? "",
+          [
+            { value: "", label: this.t("optionalHumidity") },
+            ...(catalog.humidity_sensors ?? []).map((x) => ({
+              value: x.entity_id,
+              label: `${x.name} · ${x.entity_id}`,
+            })),
+          ],
+        );
+        body += this._select("actuator", this.t("actuator"), c.actuator, [
+          { value: "", label: this.t("select") },
+          ...catalog.actuators.map((x) => ({
+            value: x.entity_id,
+            label: `${x.name} · ${x.entity_id}`,
+          })),
+        ]);
+      }
+      if (c.source_kind === "climate")
+        body += this._check(
+          "sync_target",
+          this.t("genericSync"),
+          c.sync_target,
+        );
+      if (c.source_kind === "sensor")
+        body += `<p class="notice">${esc(this.t("sensorHelp"))}</p>`;
       body += this._select("polarity", this.t("polarity"), c.polarity, [
         { value: "NC", label: "NC · stromlos geschlossen / normally closed" },
         { value: "NO", label: "NO · stromlos geöffnet / normally open" },
@@ -715,11 +829,18 @@ export class HeatZonePilotPanel extends HTMLElement {
         this.t("source"),
         c.temperature_mode,
         [
-          { value: "manual", label: this.t("manual") },
+          {
+            value: "manual",
+            label: this.t(
+              (c.source_kind ?? "st1820") === "st1820"
+                ? "manual"
+                : "primaryManual",
+            ),
+          },
           { value: "references", label: this.t("references") },
         ],
       );
-      body += `<div class="form-grid">${this._field("manual_offset", this.t("offset"), c.manual_offset, { min: -10, max: 10, step: 0.1 })}${this._field("fallback_offset", this.t("fallbackOffset"), c.fallback_offset, { min: -10, max: 10, step: 0.1 })}</div><p class="subtle">${esc(this.t("offsetHelp"))}</p>`;
+      body += `<div class="form-grid">${this._field("manual_offset", this.t("offset"), c.manual_offset, { min: -10, max: 10, step: 0.1 })}${this._field("fallback_offset", this.t("fallbackOffset"), c.fallback_offset, { min: -10, max: 10, step: 0.1 })}</div><p class="subtle">${esc(this.t((c.source_kind ?? "st1820") === "st1820" ? "offsetHelp" : "softwareOffsetHelp"))}</p>`;
       body += sim
         ? this._field(
             "refCount",
@@ -747,6 +868,7 @@ export class HeatZonePilotPanel extends HTMLElement {
         ["hot_tolerance", "hot", 0.05, 5],
         ["smoothing", "smoothing", 0, 60],
         ["max_age", "maxAge", 1, 1440],
+        ["source_max_age", "sourceMaxAge", 1, 1440],
         ["min_target", "minTarget", 5, 35],
         ["max_target", "maxTarget", 5, 35],
         ["lease_seconds", "lease", 1 / 6, 24],
@@ -770,10 +892,10 @@ export class HeatZonePilotPanel extends HTMLElement {
         this.t("step"),
         String(c.target_step),
         [0.1, 0.5, 1].map((v) => ({ value: String(v), label: String(v) })),
-      )}</div>`;
+      )}</div><details><summary>${esc(this.t("ventilation"))}</summary>${this._ventilationFields(c.ventilation ?? VENTILATION_DEFAULTS)}</details>`;
     }
     if (d.step === 4)
-      body = `<p>${esc(this.t("checkText"))}</p>${this._state.mode === "control" ? `<p class="notice">${esc(this.t("controlSetup"))}</p>` : ""}<dl>${!sim ? `<div><dt>${esc(this.t("thermostat"))}</dt><dd>${esc(this._state.catalog.thermostats.find((x) => x.entity_id === c.thermostat)?.name || c.thermostat)}</dd></div><div><dt>${esc(this.t("actuator"))}</dt><dd>${esc(this._state.catalog.actuators.find((x) => x.entity_id === c.actuator)?.name || c.actuator)}</dd></div>` : ""}<div><dt>${this.t("name")}</dt><dd>${esc(c.name)}</dd></div><div><dt>${this.t("polarity")}</dt><dd>${esc(c.polarity)}</dd></div><div><dt>${this.t("source")}</dt><dd>${esc(this.t(c.temperature_mode === "manual" ? "manual" : "references"))}</dd></div><div><dt>${this.t("minOn")}</dt><dd>${c.min_on / 60}</dd></div><div><dt>${this.t("minOff")}</dt><dd>${c.min_off / 60}</dd></div>${!sim && this._actorInfo(c)?.local_timeout === false ? "" : `<div><dt>${this.t("lease")}</dt><dd>${c.lease_seconds / 3600}</dd></div>`}</dl>${this._actorNote(c)}<div class="notice">${esc(this.t("hardwareChecks"))}</div>`;
+      body = `<p>${esc(this.t("checkText"))}</p>${this._state.mode === "control" ? `<p class="notice">${esc(this.t("controlSetup"))}</p>` : ""}<dl>${!sim ? `${this._primaryReview(c)}<div><dt>${esc(this.t("actuator"))}</dt><dd>${esc(this._state.catalog.actuators.find((x) => x.entity_id === c.actuator)?.name || c.actuator)}</dd></div>` : ""}<div><dt>${this.t("name")}</dt><dd>${esc(c.name)}</dd></div><div><dt>${this.t("polarity")}</dt><dd>${esc(c.polarity)}</dd></div><div><dt>${this.t("source")}</dt><dd>${esc(this.t(c.temperature_mode === "manual" ? ((c.source_kind ?? "st1820") === "st1820" ? "manual" : "primaryManual") : "references"))}</dd></div><div><dt>${this.t("minOn")}</dt><dd>${c.min_on / 60}</dd></div><div><dt>${this.t("minOff")}</dt><dd>${c.min_off / 60}</dd></div>${!sim && this._actorInfo(c)?.local_timeout === false ? "" : `<div><dt>${this.t("lease")}</dt><dd>${c.lease_seconds / 3600}</dd></div>`}</dl>${this._actorNote(c)}<div class="notice">${esc(this.t("hardwareChecks"))}</div>`;
     const steps = ["zone", "hardware", "temperature", "regulation", "review"];
     const progress = `<ol class="steps">${steps.map((step, i) => `<li class="${i === d.step ? "current" : i < d.step ? "done" : ""}"><span>${i < d.step ? "✓" : i + 1}</span>${esc(this.t(step))}</li>`).join("")}</ol>`;
     return this._modal(
@@ -782,9 +904,9 @@ export class HeatZonePilotPanel extends HTMLElement {
       `${this._button(d.step ? "wizard:back" : "cancel", this.t(d.step ? "back" : "cancel"))}${this._button(d.step === 4 ? "wizard:save" : "wizard:next", this.t(d.step === 4 ? (d.existing ? "save" : "create") : "next"), 'class="primary"')}`,
     );
   }
-  _collectWizard() {
+  _collectWizard(validate = true) {
     const form = this.shadowRoot.querySelector("#wizardForm");
-    if (!form.reportValidity()) return false;
+    if (validate && !form.reportValidity()) return false;
     const data = new FormData(form),
       d = this._dialog,
       c = d.config;
@@ -797,14 +919,31 @@ export class HeatZonePilotPanel extends HTMLElement {
             : value;
     }
     if (
+      validate &&
       d.step === 1 &&
       !this._state.simulation &&
-      (!c.thermostat || !c.actuator)
+      (!(c.source_kind === "sensor" ? c.temperature_sensor : c.thermostat) ||
+        !c.actuator)
     ) {
       this._showError(this.t("required"));
       this._render();
       return false;
     }
+    if (d.step === 1) {
+      c.sync_target =
+        c.source_kind === "st1820"
+          ? true
+          : c.source_kind === "climate"
+            ? data.has("sync_target")
+            : false;
+      if (c.source_kind === "sensor") c.thermostat = "";
+      else c.temperature_sensor = "";
+    }
+    if (d.step === 3 && [...data].some(([key]) => key.startsWith("vent_")))
+      c.ventilation = this._readVentilation(
+        data,
+        c.ventilation ?? VENTILATION_DEFAULTS,
+      );
     if (d.step === 2) {
       c.references =
         c.temperature_mode === "manual"
@@ -822,6 +961,37 @@ export class HeatZonePilotPanel extends HTMLElement {
       }
     }
     return true;
+  }
+  _ventilationFields(settings) {
+    const c = { ...VENTILATION_DEFAULTS, ...settings };
+    const fields = (keys) =>
+      `<div class="form-grid">${keys
+        .map((key) => {
+          const [min, max, scale] = VENTILATION_FIELDS[key];
+          return this._field(
+            "vent_" + key,
+            this.t("vent_" + key),
+            c[key] / scale,
+            {
+              min: min / scale,
+              max: max / scale,
+              step: scale === 1 ? 0.1 : 0.5,
+            },
+          );
+        })
+        .join("")}</div>`;
+    return `<p class="notice">${esc(this.t("ventHelp"))}</p>${["enabled", "auto_pause", "notifications", "reminder_enabled"].map((key) => this._check("vent_" + key, this.t("vent_" + key), c[key])).join("")}${fields(["notify_after", "remind_after"])}<details><summary>${esc(this.t("ventAdvanced"))}</summary>${this._check("vent_use_humidity", this.t("vent_use_humidity"), c.use_humidity)}${fields(Object.keys(VENTILATION_FIELDS).filter((key) => !["notify_after", "remind_after"].includes(key)))}</details><p class="subtle">${esc(this.t("ventBatteryHelp"))}</p>${this._button("ventilation:defaults", this.t("ventReset"))}`;
+  }
+  _readVentilation(data, current) {
+    const c = { ...VENTILATION_DEFAULTS, ...current };
+    for (const key of Object.keys(c))
+      c[key] =
+        typeof VENTILATION_DEFAULTS[key] === "boolean"
+          ? data.has("vent_" + key)
+          : data.has("vent_" + key)
+            ? Number(data.get("vent_" + key)) * VENTILATION_FIELDS[key][2]
+            : c[key];
+    return c;
   }
   _notificationDialog() {
     const n = this._dialog.config;
@@ -884,6 +1054,43 @@ export class HeatZonePilotPanel extends HTMLElement {
     const button = event.target.closest("button[data-action]");
     if (!button || button.disabled || this._busy) return;
     const action = button.dataset.action;
+    if (action === "ventilation:defaults") {
+      if (this._dialog?.kind === "wizard") {
+        this._collectWizard(false);
+        this._dialog.config.ventilation = structuredClone(VENTILATION_DEFAULTS);
+      } else if (this._dialog?.kind === "ventilation")
+        this._dialog.config = structuredClone(VENTILATION_DEFAULTS);
+      this._clearError();
+      this._render();
+      return;
+    }
+    if (action === "ventilation:save") {
+      const form = this.shadowRoot.querySelector("#ventilationForm");
+      if (!form.reportValidity()) return;
+      const d = this._dialog,
+        settings = this._readVentilation(new FormData(form), d.config);
+      if (
+        await this._request(
+          "ventilation",
+          { zone_id: d.zoneId, settings },
+          d.revision,
+        )
+      )
+        this._close();
+      return;
+    }
+    if (action.startsWith("ventilation:")) {
+      const z = this._state.zones.find((z) => z.config.id === action.slice(12));
+      if (!z) return;
+      this._dialog = {
+        kind: "ventilation",
+        zoneId: z.config.id,
+        config: structuredClone(z.config.ventilation ?? VENTILATION_DEFAULTS),
+        revision: this._state.revision,
+      };
+      this._render();
+      return;
+    }
     if (action.startsWith("history:")) {
       if (action === "history:previous") this._historyOffset--;
       if (action === "history:next")
@@ -930,7 +1137,7 @@ export class HeatZonePilotPanel extends HTMLElement {
         revision: this._state.revision,
         config: z
           ? structuredClone(z.config)
-          : { ...DEFAULTS, id: newId(), references: [] },
+          : { ...structuredClone(DEFAULTS), id: newId(), references: [] },
       };
       this._clearError();
       this._render();
@@ -1038,7 +1245,9 @@ export class HeatZonePilotPanel extends HTMLElement {
         z = this.zone;
       const values = {
         wall: Number(data.get("wall")),
-        target: Number(data.get("target")),
+        ...(this._sourceHasTarget(z.config)
+          ? { target: Number(data.get("target")) }
+          : {}),
         humidity: Number(data.get("humidity")),
         wall_online: data.has("wall_online"),
         actuator_online: data.has("actuator_online"),

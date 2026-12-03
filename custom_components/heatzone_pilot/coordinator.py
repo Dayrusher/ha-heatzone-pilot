@@ -33,10 +33,13 @@ from .shelly_adapter import ShellyEntityAdapter
 _LOGGER = logging.getLogger(__name__)
 _ISSUE_MESSAGES = {
     "reference_partial": "Einzelne Referenzsensoren fehlen; die übrigen Messwerte werden verwendet.",
-    "reference_fallback": "Referenzsensoren fehlen; der ST1820 mit Rückfalloffset wird verwendet.",
+    "reference_fallback": "Referenzsensoren fehlen; die Hauptquelle mit Rückfalloffset wird verwendet.",
     "no_temperature": "Keine gültige Regeltemperatur verfügbar. Bitte die Temperaturquelle prüfen.",
     "actuator_unavailable": "Der zugeordnete Aktor ist nicht erreichbar.",
     "sync_error": "Die Sollwert-Synchronisation ist gestört.",
+    "ventilation_open": "Lüften wird vermutet. Bitte die Fenster und den Messverlauf prüfen.",
+    "ventilation_reminder": "Lüften wird weiterhin vermutet. Bitte prüfen, ob die Fenster jetzt geschlossen werden sollen.",
+    "ventilation_ended": "Das Lüftungssignal ist abgeklungen. Das bestätigt keine tatsächliche Fensterposition.",
 }
 
 
@@ -127,7 +130,7 @@ class HeatZoneManager:
         entities = {
             entity
             for z in self.engine.zones.values()
-            for entity in (z.thermostat, z.actuator, *z.references)
+            for entity in (z.thermostat, z.temperature_sensor, z.humidity_sensor, z.actuator, *z.references)
             if entity
         }
         if entities:
@@ -204,6 +207,8 @@ class HeatZoneManager:
                 continue
             title = "Störung behoben" if notice["rule"] == "recovery" else notice["rule"]
             message = f"{config.name}: {title}. {_ISSUE_MESSAGES.get(notice['issue'], 'Bitte Live-Monitor prüfen.') if notice['rule'] != 'recovery' else ''}"
+            if notice.get("elapsed") is not None:
+                message += f" Seit der Erkennung: {int(notice['elapsed'] / 60)} Minuten."
             persistent_notification.async_create(
                 self.hass,
                 message,
@@ -264,7 +269,13 @@ class HeatZoneManager:
         result["catalog"] = (
             self.adapter.catalog()
             if not self.engine.simulation
-            else {"thermostats": [], "actuators": [], "sensors": [], "notify_targets": []}
+            else {
+                "thermostats": [],
+                "actuators": [],
+                "sensors": [],
+                "humidity_sensors": [],
+                "notify_targets": [],
+            }
         )
         return result
 
@@ -296,6 +307,8 @@ class HeatZoneManager:
                 if device:
                     dr.async_get(self.hass).async_remove_device(device.id)
                 zones_changed = True
+            elif action == "ventilation":
+                self.engine.set_ventilation(payload.get("zone_id"), payload.get("settings"))
             elif action == "target":
                 # The last regular tick can be 30 seconds old. Start the
                 # acknowledgement deadline at this request, not at that tick.

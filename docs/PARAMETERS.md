@@ -1,16 +1,20 @@
 # Parameters
 
-Domain temperatures are Celsius. The HA reading adapter converts Fahrenheit inputs. UI durations below use minutes/hours; stored durations use seconds.
+Domain temperatures are Celsius. The HA reading adapter converts Fahrenheit and Kelvin sensor inputs. UI durations below use minutes/hours; stored durations use seconds.
 
 | Parameter | Default | Range / meaning |
 | --- | --- | --- |
 | Name | Empty | Required, up to 100 characters |
 | Floor / group | Empty | Optional, up to 100 characters |
-| ST1820 | Unassigned | Native `climate` entity from the official Shelly integration; virtual in simulation |
+| Source type | ST1820 | ST1820, another HA climate, or a temperature sensor |
+| Primary entity | Unassigned | Selected climate or temperature sensor; virtual in simulation |
+| Humidity entity | None | Optional percent sensor; otherwise a climate's native humidity |
+| Generic target sync | Optional | Other climates only; sensor-only targets remain local |
+| Maximum primary sensor report age | 180 min | 1–1440 min; separate from reference and airing limits |
 | Actuator | Unassigned | Suitable normal HA `switch`; virtual in simulation |
 | Actuator polarity | NC | NC or NO per zone |
-| Temperature mode | Manual | ST1820 plus offset, or external references |
-| Additional manual offset | 0 °C | −10 to +10 °C relative to the saved ST1820 baseline |
+| Temperature mode | Manual | Primary reading plus offset, or external references |
+| Additional manual offset | 0 °C | −10 to +10 °C software correction; ST1820 uses the saved baseline |
 | Fallback offset | 0 °C | −10 to +10 °C; zero adds no fallback correction |
 | References | None | Up to 20 temperature entities; at least one in reference mode |
 | Minimum open time | 60 min | 0–1440 min; normal regulation transitions |
@@ -30,6 +34,8 @@ A virtual zone starts at 21 °C, constrained and rounded to the selected target 
 Smoothing is a time constant for weighting new readings, not a fixed waiting period. Zero disables it. A new source or recovery from a pause, summer mode, or zone OFF starts with a fresh valid reading. Smoothing, hysteresis, and the experimental 60/30-minute minimum times must be tuned together using actual heating curves.
 
 Manual/fallback offsets are relative to the original stored ST1820 baseline. Zero restores that baseline. Active control writes the correction within the supported device range (software limit ±5 °C device offset). A larger required correction does not invalidate a valid control temperature; the live monitor reports the display limitation. Automatic corrections use a 15-minute interval and 0.1 °C threshold. From 0.3.0b6, deliberate changes to the applicable offset bypass this interval, but still wait for a fresh report after the previous correction. Simulation and monitoring do not write device offsets.
+
+For sensor-only and generic climate sources, offsets affect HeatZone only and never write device calibration. Their local target starts at 21 °C (constrained to configured limits) and persists. See [sources and airing](SOURCES-AND-AIRING.md) for all new detection thresholds, timing ranges, defaults, reset behavior and battery limitations.
 
 ## Notification rules
 

@@ -1,5 +1,9 @@
 # Architecture
 
+From 0.4.0b1, `source_kind` selects the legacy ST1820 adapter, a native HA climate, or a temperature sensor. Only ST1820 sources enter calibration RPC. Generic climates use optional native target services; unlinked climates and sensors keep a persisted HeatZone target. Independent humidity and report ages are read through HA.
+
+`ventilation.py` consumes distinct primary reports before regulation, derives absolute humidity only from sufficiently synchronized readings, and maintains a transient airing inference. Configured notices enter the existing notification pipeline. An optional bounded hold closes the valve through the same confirmed actuator path without changing enabled/target preferences. The JS module mirrors this logic for offline simulation. Configuration persists; detection sessions relearn after restart. See [sources and airing](SOURCES-AND-AIRING.md).
+
 One Home Assistant integration entry manages dynamic heating zones. Setup starts empty. Simulation, monitoring, and active control are separate entry modes; saved zone data cannot enable active control. Management WebSocket commands require administrator privileges on the server and carry a revision to reject stale forms.
 
 ## Modules and data flow

@@ -41,6 +41,9 @@
       },
       "valve_open": {
         "name": "Ventil offen"
+      },
+      "ventilation": {
+        "name": "Lüften vermutet"
       }
     },
     "sensor": {
@@ -52,6 +55,9 @@
       },
       "blocked": {
         "name": "Schaltsperre verbleibend"
+      },
+      "wall": {
+        "name": "Messwert der Hauptquelle"
       }
     }
   }

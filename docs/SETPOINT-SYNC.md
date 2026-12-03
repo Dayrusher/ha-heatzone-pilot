@@ -1,5 +1,7 @@
 # Setpoint synchronization
 
+From 0.4.0b1, sensor-only zones and generic climates with synchronization disabled use a persisted local HeatZone target (`local` status). No target write or synchronization fault is generated for those sources. Generic climates with synchronization enabled use the native HA `climate.set_temperature` action, capability/range checks and subsequent state feedback; no ST1820-specific RPC is issued. ST1820 zones retain the behavior below. See [temperature sources](SOURCES-AND-AIRING.md).
+
 In **Active control**, the ST1820 and HeatZone Pilot zone form a synchronized setpoint pair. The thermostat stays connected through the official Shelly integration. No additional helpers or automations are needed. Simulation uses virtual values; monitoring blocks writes.
 
 ## Operation

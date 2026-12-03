@@ -41,6 +41,9 @@
       },
       "valve_open": {
         "name": "Valve open"
+      },
+      "ventilation": {
+        "name": "Airing inferred"
       }
     },
     "sensor": {
@@ -52,6 +55,9 @@
       },
       "blocked": {
         "name": "Switching lock remaining"
+      },
+      "wall": {
+        "name": "Primary source reading"
       }
     }
   }

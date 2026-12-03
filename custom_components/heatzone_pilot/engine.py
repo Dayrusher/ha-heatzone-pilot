@@ -22,6 +22,7 @@ from .hardware import Calibration
 from .notifications import NotificationConfig, NotificationPolicy
 from .statistics import ValveStatistics
 from .synchronization import SetpointSync
+from .ventilation import VentilationConfig, VentilationDetector
 
 
 class Engine:
@@ -37,6 +38,7 @@ class Engine:
         self.zones: dict[str, ZoneConfig] = {}
         self.controllers: dict[str, Controller] = {}
         self.sync: dict[str, SetpointSync] = {}
+        self.ventilation: dict[str, VentilationDetector] = {}
         self.inputs: dict[str, dict] = {}
         self.summer = False
         self.notifications = NotificationConfig()
@@ -118,7 +120,11 @@ class Engine:
             raise ValidationError("calibration_storage")
         for zid, raw in calibrations.items():
             calibration = Calibration.restore(raw)
-            if zid in staged.zones and calibration.thermostat == staged.zones[zid].thermostat:
+            if (
+                zid in staged.zones
+                and staged.zones[zid].source_kind == "st1820"
+                and calibration.thermostat == staged.zones[zid].thermostat
+            ):
                 staged.calibrations[zid] = calibration
         self.__dict__.update(staged.__dict__)
 
@@ -133,8 +139,12 @@ class Engine:
         if self.controls_allowed and existing and existing.state.opened is not False and existing.config != z:
             raise ValidationError("disable_zone_before_edit")
         self.zones[z.id] = z
-        if z.id in self.calibrations and self.calibrations[z.id].thermostat != z.thermostat:
+        if z.id in self.calibrations and (
+            z.source_kind != "st1820" or self.calibrations[z.id].thermostat != z.thermostat
+        ):
             del self.calibrations[z.id]
+        if changed or z.id not in self.ventilation:
+            self.ventilation[z.id] = VentilationDetector()
         if existing:
             if not self.simulation and (existing.config.actuator, existing.config.polarity) != (
                 z.actuator,
@@ -167,6 +177,8 @@ class Engine:
                 "ages": {},
             }
             self.history[z.id] = deque(maxlen=2880)
+        if not z.target_linked:
+            self.sync[z.id].status = "local"
         for ref in z.references:
             self.inputs[z.id]["references"].setdefault(ref, 21.0)
         self.revision += 1
@@ -182,6 +194,7 @@ class Engine:
             self.zones,
             self.controllers,
             self.sync,
+            self.ventilation,
             self.inputs,
             self.history,
             self._last_reason,
@@ -242,6 +255,9 @@ class Engine:
                 },
             }
         inp.update(clean)
+        if set(data) & {"wall", "humidity", "wall_online"}:
+            inp["sample_id"] = self.now
+            inp["sample_age"] = inp["humidity_age"] = 0
         if "target" in data:
             self.event(zone_id, "wall_setpoint_changed")
 
@@ -255,6 +271,11 @@ class Engine:
         c, inp = self.controllers[zone_id], self.inputs[zone_id]
         # Validate and normalize without mutating the confirmed target.
         value = c.normalize_target(value)
+        if not c.config.target_linked:
+            c.state.target = self.sync[zone_id].target = inp["target"] = value
+            self.sync[zone_id].status = "local"
+            self.event(zone_id, "setpoint_local")
+            return
         self.sync[zone_id].request(value, inp.get("target"), self.now, online=inp["wall_online"])
         if self.simulation:
             inp["target"] = value
@@ -270,6 +291,19 @@ class Engine:
         self.controllers[zone_id].state.enabled = boolean(value, "enabled")
         self.event(zone_id, "zone_enabled" if value else "zone_disabled")
 
+    def set_ventilation(self, zone_id, settings):
+        if zone_id not in self.zones:
+            raise ValidationError("unknown_zone")
+        from dataclasses import replace
+
+        parsed = asdict(VentilationConfig.parse(settings))
+        config = replace(self.zones[zone_id], ventilation=parsed)
+        if config != self.zones[zone_id]:
+            self.ventilation[zone_id] = VentilationDetector()
+        self.zones[zone_id] = self.controllers[zone_id].config = config
+        self.revision += 1
+        self.event(zone_id, "ventilation_settings_saved")
+
     def tick(self, now: float, *, notify: bool = True) -> None:
         if now < self.now:
             raise ValidationError("time_must_be_monotonic")
@@ -283,8 +317,26 @@ class Engine:
                 Reading(inp.get("references", {}).get(ref), inp.get("ages", {}).get(ref, 0))
                 for ref in z.references
             ]
-            if not self.paused:
+            if not self.paused and z.target_linked:
                 c.state.target = self.sync[zid].observe(inp.get("target"), now, online=wall_online)
+            if not z.target_linked:
+                self.sync[zid].status = "local"
+                inp["target"] = c.state.target
+            detector = self.ventilation[zid]
+            ended = detector.update(now, inp, z.ventilation, running=not self.paused)
+            if not self.paused and self.notifications.enabled:
+                if ended is not None and z.ventilation["notifications"] and self.notifications.recovery:
+                    self._ventilation_notice(
+                        zid,
+                        {
+                            "issue": "ventilation_ended",
+                            "elapsed": ended,
+                            "severity": "info",
+                            "rule": "Lüftungssignal abgeklungen",
+                        },
+                    )
+                for notice in detector.notices(now, z.ventilation):
+                    self._ventilation_notice(zid, notice)
             if self.controls_allowed:
                 state = c.evaluate(
                     now,
@@ -294,6 +346,7 @@ class Engine:
                     running=not self.paused,
                     actuator_available=bool(inp.get("actuator_online", False)),
                     local_timeout=bool(inp.get("local_timeout", True)),
+                    ventilation_hold=detector.snapshot(now, z.ventilation)["heating_paused"],
                 )
             else:
                 state = c.state
@@ -318,7 +371,7 @@ class Engine:
                 "temperature": state.temperature.value,
                 "target": state.target,
                 "wall": inp.get("wall_reported", inp.get("wall")),
-                "humidity": inp.get("humidity") if wall_online else None,
+                "humidity": inp.get("humidity") if z.humidity_sensor or wall_online else None,
                 "opened": state.opened,
             }
             if hist and hist[-1]["time"] == now:
@@ -331,6 +384,21 @@ class Engine:
             self.valve_statistics[zid].observe(opened, now, deadline)
             self.mirror_statistics(zid)
 
+    def _ventilation_notice(self, zid, notice):
+        self.event(zid, notice["issue"], "info")
+        self.events[0]["notification"] = notice
+        self.outbox.append({"zone_id": zid, **notice})
+
+    def ventilation_snapshot(self, zid):
+        result = self.ventilation[zid].snapshot(self.now, self.zones[zid].ventilation)
+        result["pause_requested"] = result["heating_paused"] and self.controls_allowed
+        result["heating_paused"] = (
+            result["pause_requested"]
+            and self.controllers[zid].state.opened is False
+            and self.executions.get(zid, {}).get("status") != "error"
+        )
+        return result
+
     def mirror_statistics(self, zid):
         stats, state = self.valve_statistics[zid], self.controllers[zid].state
         state.heating_seconds, state.cycles = stats.heating_seconds, stats.cycles
@@ -342,7 +410,13 @@ class Engine:
             issues.add(state.temperature.issue)
         if not inp.get("actuator_online", False) or self.executions.get(zid, {}).get("status") == "error":
             issues.add("actuator_unavailable")
-        if self.sync[zid].status not in ("initializing", "synchronized", "device_changed", "pending"):
+        if self.sync[zid].status not in (
+            "initializing",
+            "synchronized",
+            "device_changed",
+            "pending",
+            "local",
+        ):
             issues.add("sync_error")
         return issues
 
@@ -394,6 +468,7 @@ class Engine:
                     "sync": asdict(self.sync[zid]),
                     "execution": self.executions.get(zid),
                     "calibration": self.calibrations[zid].status if zid in self.calibrations else None,
+                    "ventilation": self.ventilation_snapshot(zid),
                     "inputs": self.inputs[zid],
                     "history": list(self.history[zid])[-240:],
                 }

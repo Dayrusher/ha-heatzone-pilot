@@ -208,7 +208,14 @@ async def scenario(args):
                     passed("first installation has no personal presets")
                     state = await admin.command(
                         "save_zone",
-                        {"id": "system_a", "name": "Systemtest A", "smoothing": 0, "min_on": 0, "min_off": 0},
+                        {
+                            "id": "system_a",
+                            "name": "Systemtest A",
+                            "source_kind": "sensor",
+                            "smoothing": 0,
+                            "min_on": 0,
+                            "min_off": 0,
+                        },
                         state["revision"],
                     )
                     await wait_for(
@@ -249,8 +256,8 @@ async def scenario(args):
 
                     await wait_for(
                         hass,
-                        lambda: len(hass.states.async_all("binary_sensor")) == 2,
-                        "native problem and valve binary sensors added",
+                        lambda: len(hass.states.async_all("binary_sensor")) == 3,
+                        "native problem, valve and airing binary sensors added",
                     )
                     valve = next(
                         s
@@ -258,6 +265,53 @@ async def scenario(args):
                         if s.attributes.get("device_class") == "opening"
                     )
                     assert valve.state == "on", valve
+                    assert state["zones"][0]["sync"]["status"] == "local"
+                    state = await admin.command(
+                        "ventilation",
+                        {
+                            "zone_id": "system_a",
+                            "settings": {
+                                "enabled": True,
+                                "auto_pause": True,
+                                "confirm_seconds": 0,
+                                "notify_after": 0,
+                            },
+                        },
+                        state["revision"],
+                    )
+                    state = await admin.command("advance", {"seconds": 300}, state["revision"])
+                    state = await admin.command(
+                        "simulation_input",
+                        {"zone_id": "system_a", "values": {"wall": 18, "humidity": 40}},
+                        state["revision"],
+                    )
+                    await wait_for(
+                        hass,
+                        lambda: any(
+                            s.state == "on" and s.attributes.get("device_class") == "window"
+                            for s in hass.states.async_all("binary_sensor")
+                        ),
+                        "native airing entity reflects inferred ventilation",
+                    )
+                    assert state["zones"][0]["ventilation"]["heating_paused"]
+                    assert state["zones"][0]["state"]["enabled"]
+                    assert state["zones"][0]["state"]["target"] == 23
+                    assert not state["zones"][0]["state"]["opened"]
+                    assert any(e.get("message") == "ventilation_open" for e in state["events"]), state[
+                        "events"
+                    ]
+                    state = await admin.command(
+                        "ventilation",
+                        {
+                            "zone_id": "system_a",
+                            "settings": {"enabled": True, "auto_pause": False, "notify_after": 300},
+                        },
+                        state["revision"],
+                    )
+                    assert state["zones"][0]["state"]["opened"]
+                    passed(
+                        "live airing settings pause and resume without changing local target or enabled preference"
+                    )
                     assert state["history_available"]
                     entities = state["zones"][0]["history_entities"]
                     assert set(entities) == {"temperature", "target", "wall", "humidity"}
@@ -344,6 +398,13 @@ async def scenario(args):
                     zone = state["zones"][0]
                     assert zone["state"]["target"] == 23 and not zone["state"]["enabled"]
                     assert not zone["state"]["opened"] and zone["state"]["lease_deadline"] is None
+                    assert zone["config"]["source_kind"] == "sensor"
+                    assert zone["config"]["ventilation"]["notify_after"] == 300
+                    assert not zone["config"]["ventilation"]["auto_pause"]
+                    assert not zone["ventilation"]["active"]
+                    passed(
+                        "sensor source and airing settings survive restart; inference relearns without replay"
+                    )
                     passed("setpoint and OFF survive a fresh process; no lease restored")
                     changed = {**zone["config"], "name": "Systemtest A renamed"}
                     state = await admin.command("save_zone", changed, state["revision"])

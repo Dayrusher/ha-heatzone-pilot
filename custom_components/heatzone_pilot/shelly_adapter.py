@@ -5,11 +5,12 @@ from __future__ import annotations
 import math
 from datetime import datetime, timezone
 
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .actuator import actuator_capabilities, shelly_channel
-from .core import ValidationError
+from .core import ValidationError, finite
 
 
 def numeric(value):
@@ -28,6 +29,8 @@ def celsius(value, unit):
         return None
     if unit in ("°F", "F"):
         return (value - 32) * 5 / 9
+    if unit == "K":
+        return value - 273.15
     return value if unit in ("°C", "C") else None
 
 
@@ -37,7 +40,13 @@ class ShellyEntityAdapter:
 
     def catalog(self):
         registry, devices = er.async_get(self.hass), dr.async_get(self.hass)
-        result = {"thermostats": [], "actuators": [], "sensors": [], "notify_targets": []}
+        result = {
+            "thermostats": [],
+            "actuators": [],
+            "sensors": [],
+            "humidity_sensors": [],
+            "notify_targets": [],
+        }
         for entity in registry.entities.values():
             if entity.disabled_by:
                 continue
@@ -51,8 +60,14 @@ class ShellyEntityAdapter:
                 "available": state is not None and state.state not in ("unavailable", "unknown"),
             }
             model = ((device.model or "") + " " + (getattr(device, "model_id", None) or "")) if device else ""
-            if entity.platform == "shelly" and entity.domain == "climate" and "ST1820" in model.upper():
-                result["thermostats"].append(item)
+            if entity.domain == "climate" and entity.platform != "heatzone_pilot":
+                result["thermostats"].append(
+                    {
+                        **item,
+                        "st1820": entity.platform == "shelly" and "ST1820" in model.upper(),
+                        "supports_target": bool(state and state.attributes.get("supported_features", 0) & 1),
+                    }
+                )
             elif (
                 entity.domain == "switch"
                 and entity.platform != "heatzone_pilot"
@@ -62,22 +77,44 @@ class ShellyEntityAdapter:
             elif (
                 entity.domain == "sensor"
                 and state
-                and state.attributes.get("unit_of_measurement") in ("°C", "°F")
+                and state.attributes.get("unit_of_measurement") in ("°C", "°F", "K")
             ):
                 # Prevent circular feedback through our own derived sensors.
                 if entity.platform != "heatzone_pilot":
                     result["sensors"].append(item)
+            elif (
+                entity.domain == "sensor"
+                and state
+                and state.attributes.get("device_class") == "humidity"
+                and state.attributes.get("unit_of_measurement") == "%"
+                and entity.platform != "heatzone_pilot"
+            ):
+                result["humidity_sensors"].append(item)
             elif entity.domain == "notify":
                 result["notify_targets"].append(item)
         known = {item["entity_id"] for item in result["sensors"]}
         for state in self.hass.states.async_all("sensor"):
             if (
                 state.entity_id not in known
-                and state.attributes.get("unit_of_measurement") in ("°C", "°F")
+                and state.attributes.get("unit_of_measurement") in ("°C", "°F", "K")
                 and not state.entity_id.startswith("sensor.heatzone_pilot_")
                 and registry.async_get(state.entity_id) is None
             ):
                 result["sensors"].append(
+                    {
+                        "entity_id": state.entity_id,
+                        "name": state.name,
+                        "model": None,
+                        "available": state.state not in ("unavailable", "unknown"),
+                    }
+                )
+            if (
+                registry.async_get(state.entity_id) is None
+                and state.attributes.get("device_class") == "humidity"
+                and state.attributes.get("unit_of_measurement") == "%"
+                and not state.entity_id.startswith("sensor.heatzone_pilot_")
+            ):
+                result["humidity_sensors"].append(
                     {
                         "entity_id": state.entity_id,
                         "name": state.name,
@@ -108,20 +145,76 @@ class ShellyEntityAdapter:
 
     def validate(self, config):
         catalog = self.catalog()
-        for field, key in (("thermostat", "thermostats"), ("actuator", "actuators")):
+        primary = (
+            ("temperature_sensor", "sensors")
+            if config.source_kind == "sensor"
+            else ("thermostat", "thermostats")
+        )
+        for field, key in (primary, ("actuator", "actuators")):
             if getattr(config, field) not in {i["entity_id"] for i in catalog[key]}:
                 raise ValidationError(f"unsupported_{field}")
+        if config.source_kind == "st1820" and not any(
+            i["entity_id"] == config.thermostat and i.get("st1820", True) for i in catalog["thermostats"]
+        ):
+            raise ValidationError("unsupported_thermostat")
+        if (
+            config.source_kind == "climate"
+            and config.sync_target
+            and not any(
+                i["entity_id"] == config.thermostat and i.get("supports_target", False)
+                for i in catalog["thermostats"]
+            )
+        ):
+            raise ValidationError("unsupported_target")
+        if config.humidity_sensor and config.humidity_sensor not in {
+            i["entity_id"] for i in catalog.get("humidity_sensors", [])
+        }:
+            raise ValidationError("unsupported_humidity_sensor")
         if set(config.references) - {i["entity_id"] for i in catalog["sensors"]}:
             raise ValidationError("unsupported_reference")
 
     def read(self, config):
-        wall, relay = self.hass.states.get(config.thermostat), self.hass.states.get(config.actuator)
+        wall, relay = (
+            self.hass.states.get(
+                config.temperature_sensor if config.source_kind == "sensor" else config.thermostat
+            ),
+            self.hass.states.get(config.actuator),
+        )
         online = wall is not None and wall.state not in ("unavailable", "unknown")
         unit = (
-            wall.attributes.get("temperature_unit", self.hass.config.units.temperature_unit) if wall else None
+            wall.attributes.get("unit_of_measurement")
+            if wall and config.source_kind == "sensor"
+            else wall.attributes.get("temperature_unit", self.hass.config.units.temperature_unit)
+            if wall
+            else None
         )
         refs, ages = {}, {}
         now = datetime.now(timezone.utc)
+
+        def report_age(state):
+            return (
+                max(0, (now - getattr(state, "last_reported", state.last_updated)).total_seconds())
+                if state
+                else config.source_max_age + 1
+            )
+
+        wall_age = report_age(wall)
+        humidity_state = self.hass.states.get(config.humidity_sensor) if config.humidity_sensor else None
+        humidity_age = report_age(humidity_state) if config.humidity_sensor else wall_age
+        humidity = (
+            numeric(humidity_state.state)
+            if humidity_state
+            and humidity_state.state not in ("unknown", "unavailable")
+            and humidity_state.attributes.get("unit_of_measurement") == "%"
+            and humidity_age <= config.source_max_age
+            else None
+        )
+        if not config.humidity_sensor and online and config.source_kind != "sensor":
+            humidity = numeric(wall.attributes.get("current_humidity"))
+        if humidity is not None and not 0 <= humidity <= 100:
+            humidity = None
+        if config.source_kind == "sensor":
+            online = online and wall_age <= config.source_max_age
         for ref in config.references:
             state = self.hass.states.get(ref)
             refs[ref] = (
@@ -134,7 +227,7 @@ class ShellyEntityAdapter:
                 ages[ref] = max(0, (now - reported).total_seconds())
         # A stable wall reading is valid while its native climate entity stays
         # online. Device disconnect detection belongs to the Shelly integration.
-        ages["wall"] = 0
+        ages["wall"] = wall_age if config.source_kind == "sensor" else 0
         power = None
         registry = er.async_get(self.hass)
         actor = registry.async_get(config.actuator)
@@ -156,9 +249,19 @@ class ShellyEntityAdapter:
             if len(candidates) == 1:
                 power = candidates[0]
         return {
-            "wall": celsius(wall.attributes.get("current_temperature"), unit) if online else None,
-            "target": celsius(wall.attributes.get("temperature"), unit) if online else None,
-            "humidity": numeric(wall.attributes.get("current_humidity")) if online else None,
+            "wall": celsius(
+                wall.state if config.source_kind == "sensor" else wall.attributes.get("current_temperature"),
+                unit,
+            )
+            if online
+            else None,
+            "target": celsius(wall.attributes.get("temperature"), unit)
+            if online and config.target_linked
+            else None,
+            "humidity": humidity,
+            "sample_id": f"{getattr(wall, 'last_reported', getattr(wall, 'last_updated', None))}:{getattr(humidity_state, 'last_reported', getattr(humidity_state, 'last_updated', None))}",
+            "sample_age": wall_age,
+            "humidity_age": humidity_age,
             "power": power,
             "wall_online": online,
             "references": refs,
@@ -166,3 +269,35 @@ class ShellyEntityAdapter:
             "actuator_online": relay is not None and relay.state in ("on", "off"),
             "relay": relay.state == "on" if relay and relay.state in ("on", "off") else None,
         }
+
+    def get_target(self, config):
+        state = self.hass.states.get(config.thermostat)
+        if not state or state.state in ("unavailable", "unknown"):
+            raise ValidationError("thermostat_offline")
+        unit = state.attributes.get("temperature_unit", self.hass.config.units.temperature_unit)
+        return finite(celsius(state.attributes.get("temperature"), unit), 5, 35, "invalid_wall_target")
+
+    async def set_target(self, config, value):
+        state = self.hass.states.get(config.thermostat)
+        if not state or state.state in ("unavailable", "unknown"):
+            raise ValidationError("thermostat_offline")
+        if not state.attributes.get("supported_features", 0) & 1:
+            raise ValidationError("unsupported_target")
+        value = finite(value, config.min_target, config.max_target, "target")
+        unit = state.attributes.get("temperature_unit", self.hass.config.units.temperature_unit)
+        if unit in ("°F", "F"):
+            value = value * 1.8 + 32
+        elif unit not in ("°C", "C"):
+            raise ValidationError("unsupported_device_unit")
+        low, high = numeric(state.attributes.get("min_temp")), numeric(state.attributes.get("max_temp"))
+        if low is not None and value < low or high is not None and value > high:
+            raise ValidationError("target_range")
+        try:
+            await self.hass.services.async_call(
+                "climate",
+                "set_temperature",
+                {"entity_id": config.thermostat, "temperature": value},
+                blocking=True,
+            )
+        except HomeAssistantError as error:
+            raise ValidationError("setpoint_not_confirmed") from error

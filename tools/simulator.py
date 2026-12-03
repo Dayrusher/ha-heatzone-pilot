@@ -28,6 +28,7 @@ class Simulator:
     def snapshot(self):
         data = self.engine.snapshot()
         data["catalog"] = {"thermostats": [], "actuators": [], "sensors": [], "notify_targets": []}
+        data["catalog"]["humidity_sensors"] = []
         return data
 
     def command(self, msg):
@@ -45,6 +46,8 @@ class Simulator:
                 e.put_zone(payload)
             elif action == "delete_zone":
                 e.remove_zone(payload.get("zone_id"))
+            elif action == "ventilation":
+                e.set_ventilation(payload.get("zone_id"), payload.get("settings"))
             elif action == "target":
                 e.set_target(payload.get("zone_id"), payload.get("value"))
             elif action == "enable":

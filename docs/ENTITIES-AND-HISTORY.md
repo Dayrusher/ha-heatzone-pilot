@@ -11,14 +11,17 @@ The edit/remove warning remains visible for 15 seconds across automatic refreshe
 | Entity | Type | Meaning |
 | --- | --- | --- |
 | Problem | Diagnostic binary sensor | ON for no valid control temperature, unavailable/failed actuator access, or setpoint synchronization error. The `issues` attribute lists causes. |
+| Airing inferred | Binary sensor (`window`) | Inferred airing, not physical window position. Unknown while disabled, learning or stale; attributes expose age, evidence and pause status. |
 | Valve open | Binary sensor | Derived from relay state and NC/NO polarity. Unknown without valid feedback or after failed execution; not a physical position measurement. |
 | Smoothed control temperature | Temperature sensor | Filtered control reading; unknown without a valid value or after filter reset. A smoothing setting of 0 uses the current control value directly. |
 | Control deviation | Temperature difference | Target minus smoothed control temperature. Positive is below target; negative is above. Uses HA's `temperature_delta` class for correct Fahrenheit difference conversion. |
 | Switching lock remaining | Duration sensor, seconds | Remaining minimum time when it blocks an otherwise required regulation transition; 0 means no currently blocking minimum time. |
 
-A valid ST1820 fallback does not itself turn the problem sensor on. The sensor reports faults immediately, independently of notification-rule delays. Binary values are unknown before the first evaluation.
+A valid primary-source fallback does not itself turn the problem sensor on. The sensor reports faults immediately, independently of notification-rule delays. Binary values are unknown before the first evaluation.
 
 Existing entity IDs are retained, including the original textual valve sensor. New entities have English and German translations and belong to the zone device. The global summer-mode switch is available among the integration's entities and applies to all zones.
+
+The primary reading sensor retains its existing unique ID when changing source type. The climate exposes source type and airing diagnostics. See [sources and airing](SOURCES-AND-AIRING.md) for setup and notification/pause behavior.
 
 ## Open duration and opening cycles
 
@@ -38,7 +41,7 @@ In **History**, select a zone and a period:
 
 Previous/next shifts the selected period. Refresh reloads data; an open history tab refreshes current data about once a minute. Calendars and labels use the browser's local time zone.
 
-Point with a mouse or tap on mobile to show a vertical marker and tooltip with time, control temperature, target, and ST1820 reading. The chart is keyboard accessible: Left/Right moves between data points, Home/End selects an edge, and Escape hides the tooltip. Missing values appear as a dash, never zero. Target changes use a step line.
+Point with a mouse or tap on mobile to show a vertical marker and tooltip with time, control temperature, target, and primary-source reading. The chart is keyboard accessible: Left/Right moves between data points, Home/End selects an edge, and Escape hides the tooltip. Missing values appear as a dash, never zero. Target changes use a step line.
 
 From 0.3.0b9, a teal humidity line uses a separate right-hand axis fixed at **0–100%**. The tooltip also shows humidity in percent. Zero is a valid reading; missing, unavailable, out-of-range, or non-percent readings are gaps. Humidity does not change the temperature axis and can be displayed even when no temperature curve is available. The chart uses the existing registered zone humidity sensor, including entity renames. No extra sensor or user automation is created.
 

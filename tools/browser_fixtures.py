@@ -170,6 +170,53 @@ def fixtures():
             ]
         )
     run("deterministic mixed two-zone trace", commands)
+    for polarity in ("NC", "NO"):
+        run(
+            f"sensor airing {polarity}",
+            [
+                (
+                    "save_zone",
+                    {
+                        "id": "a",
+                        "name": "Sensor",
+                        "source_kind": "sensor",
+                        "polarity": polarity,
+                        "smoothing": 0,
+                        "min_on": 0,
+                        "min_off": 0,
+                        "ventilation": {"enabled": True},
+                    },
+                ),
+                ("target", {"zone_id": "a", "value": 24}),
+                ("simulation_input", {"zone_id": "a", "values": {"wall": 21, "humidity": 55}}),
+                ("advance", {"seconds": 300}),
+                ("simulation_input", {"zone_id": "a", "values": {"wall": 20, "humidity": 45}}),
+                ("advance", {"seconds": 60}),
+                ("advance", {"seconds": 540}),
+                ("advance", {"seconds": 600}),
+                (
+                    "ventilation",
+                    {"zone_id": "a", "settings": {"enabled": True, "auto_pause": True, "confirm_seconds": 0}},
+                ),
+                ("advance", {"seconds": 300}),
+                ("simulation_input", {"zone_id": "a", "values": {"wall": 18, "humidity": 40}}),
+                ("enable", {"zone_id": "a", "value": False}),
+                ("advance", {"seconds": 60}),
+                ("simulation_input", {"zone_id": "a", "values": {"wall": 19, "humidity": 40}}),
+                ("advance", {"seconds": 300}),
+                ("ventilation", {"zone_id": "a", "settings": {"temperature_only_drop": 0.1}}),
+                ("ventilation", {"zone_id": "a", "settings": {"notify_after": 1200, "remind_after": 600}}),
+            ],
+        )
+    run(
+        "local climate target",
+        [
+            ("save_zone", {"id": "a", "name": "Local", "source_kind": "climate", "sync_target": False}),
+            ("target", {"zone_id": "a", "value": 23}),
+            ("simulation_input", {"zone_id": "a", "values": {"wall": 19, "target": 18}}),
+            ("advance", {"seconds": 300}),
+        ],
+    )
     return cases
 
 

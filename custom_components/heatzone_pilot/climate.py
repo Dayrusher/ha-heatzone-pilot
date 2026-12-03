@@ -80,6 +80,8 @@ class ZoneClimate(ZoneEntity, ClimateEntity):
             "pending_target_temperature": self.manager.engine.sync[self.zone_id].pending,
             "failed_target_temperature": self.manager.engine.sync[self.zone_id].failed_target,
             "hardware_writes": self.manager.engine.control,
+            "source_kind": self.config.source_kind,
+            "ventilation": self.manager.engine.ventilation_snapshot(self.zone_id),
         }
 
     async def async_set_temperature(self, **kwargs):

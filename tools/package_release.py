@@ -94,7 +94,10 @@ HACS installation and updates are described in the README.
 
 Modes: simulation, read-only monitoring, and explicitly selected active control.
 Active control uses existing integrations for actuator commands, supported
-device timers, ST1820 setpoints, and device offset synchronization.
+device timers and optional thermostat setpoint synchronization. ST1820 mode
+also supports device offset synchronization. Sensor-only zones store local
+targets. Optional airing notices and heating pause are described in
+docs/SOURCES-AND-AIRING.md; automatic pause is OFF by default.
 Software tests include independent RPC emulation and isolated real HA Core.
 Short firmware-specific bench tests are documented separately; a full 24-hour
 run, power loss, physical valves, and complete display acceptance remain open.

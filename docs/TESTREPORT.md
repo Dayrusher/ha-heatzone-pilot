@@ -1,20 +1,24 @@
-# Test report — HeatZone Pilot 0.3.0b9
+# Test report — HeatZone Pilot 0.4.0b1
 
-Status: 2 December 2026. The active protocol path is implemented and tested with independent device emulation. Authorized short Gen4 timer/reboot and ST1820 KVS tests took place on 30 November; settings were restored afterward. The 1 December offset-delay investigation was read only. The 0.3.0b7 card/timing checks used only the local virtual browser demo; personal HA and devices were not changed. On 2 December, the user accepted the 24-hour and ST1820 offset/display items; authorized real HA and 1PM Gen3 software restarts recovered successfully without a thermal actuator. See the hardware plan for limits and observations.
+Status: 3 December 2026. Generic source and airing checks used emulated devices, the offline browser, and isolated Core only; personal HA was not installed, configured or updated. The active protocol path is implemented and tested with independent device emulation. Authorized short Gen4 timer/reboot and ST1820 KVS tests took place on 30 November; settings were restored afterward. The 1 December offset-delay investigation was read only. The 0.3.0b7 card/timing checks used only the local virtual browser demo; personal HA and devices were not changed. On 2 December, the user accepted the 24-hour and ST1820 offset/display items; authorized real HA and 1PM Gen3 software restarts recovered successfully without a thermal actuator. See the hardware plan for limits and observations.
 
 ## Automated results
 
 | Check | Environment | Result |
 | --- | --- | --- |
-| Domain logic, failures/boundaries, simulator, protocol, packaging | Python 3.12.16, unittest | 134 passed |
-| Isolated HA adapter contracts | Python 3.14.2, HA Core 2026.11.3 | 46 passed |
+| Domain logic, failures/boundaries, simulator, protocol, packaging | Python 3.12.16, unittest | 154 passed |
+| Isolated HA adapter contracts | Python 3.14.2, HA Core 2026.11.3 | 56 passed |
 | Frontend, history, browser simulator | Node, node:test | 35 passed |
 | Installed ZIP, real HTTP/WebSocket/Recorder/entity lifecycle | Isolated HA Core 2026.11.3 and frontend 20261028.8, loopback | Initial startup and separate-process restart passed |
 | Python lint/format | Ruff 0.17.6 | Passed |
 | JavaScript/CSS format | Prettier 3.7.4 | Passed |
 | Python syntax | compileall | Passed |
 
-Total: **215 individual tests plus two Core system scenarios**. The production manager uses the same ActiveRunner/ShellyProtocol exercised by emulated-device tests. Published commit results, including HACS and Hassfest, are available in [GitHub Actions](https://github.com/Dayrusher/ha-heatzone-pilot/actions).
+Total: **245 individual tests plus two Core system scenarios**. The production manager uses the same ActiveRunner/ShellyProtocol exercised by emulated-device tests. Published commit results, including HACS and Hassfest, are available in [GitHub Actions](https://github.com/Dayrusher/ha-heatzone-pilot/actions).
+
+## Sources and airing in 0.4.0b1
+
+Twenty domain tests cover inference, distinct/stale/out-of-order reports, absolute-humidity physics, skew, thresholds, confirmation/recovery, notice timing, bounded NC/NO pause, unchanged preferences, reset and restart. Ten HA adapter tests cover sensor-only control, Fahrenheit/Kelvin, battery ages, optional humidity, native climate services/feedback, capability limits, legacy defaults and no ST1820 calibration RPC for generic sources. The actual frontend wizard and live airing settings/reset are exercised in the standalone bundle. Differential testing compares ten traces and 369 complete snapshots. Installed-Core tests also verify the new binary entity, native local target, live pause/resume, saved settings and fresh learning after process restart. These are software checks, not a validation of real-room detection accuracy.
 
 ## Humidity history in 0.3.0b9
 

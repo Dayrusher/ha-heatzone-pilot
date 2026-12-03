@@ -47,6 +47,12 @@ class ZoneConfig:
     name: str
     group: str = ""
     thermostat: str = ""
+    source_kind: str = "st1820"
+    temperature_sensor: str = ""
+    humidity_sensor: str = ""
+    source_max_age: float = 10800
+    sync_target: bool = True
+    ventilation: dict = field(default_factory=dict)
     actuator: str = ""
     references: tuple[str, ...] = ()
     polarity: str = "NC"
@@ -80,13 +86,34 @@ class ZoneConfig:
         if not isinstance(raw["group"], str) or len(raw["group"]) > 100:
             raise ValidationError("group")
         raw["group"] = raw["group"].strip()
-        for key, domain in (("thermostat", "climate"), ("actuator", "switch")):
+        if raw["source_kind"] not in ("st1820", "climate", "sensor"):
+            raise ValidationError("source_kind")
+        raw["sync_target"] = boolean(raw["sync_target"], "sync_target")
+        for key, domain in (
+            ("thermostat", "climate"),
+            ("actuator", "switch"),
+            ("temperature_sensor", "sensor"),
+            ("humidity_sensor", "sensor"),
+        ):
             if not isinstance(raw[key], str):
                 raise ValidationError(key)
             if raw[key] and not re.fullmatch(rf"{domain}\.[a-z0-9_]+", raw[key]):
                 raise ValidationError(key)
-            if not simulation and not raw[key]:
+            required = key == "actuator" or key == (
+                "temperature_sensor" if raw["source_kind"] == "sensor" else "thermostat"
+            )
+            if not simulation and required and not raw[key]:
                 raise ValidationError(key)
+        if raw["source_kind"] == "sensor":
+            raw["thermostat"] = ""
+            raw["sync_target"] = False
+        else:
+            raw["temperature_sensor"] = ""
+        if raw["source_kind"] == "st1820":
+            raw["sync_target"] = True
+        from .ventilation import VentilationConfig
+
+        raw["ventilation"] = asdict(VentilationConfig.parse(raw["ventilation"]))
         refs = raw["references"]
         if not isinstance(refs, (list, tuple)) or len(refs) > 20:
             raise ValidationError("references")
@@ -115,6 +142,7 @@ class ZoneConfig:
             "target_step": (0.1, 1),
             "lease_seconds": (600, 86400),
             "renew_seconds": (30, 3600),
+            "source_max_age": (60, 86400),
         }
         for key, (low, high) in bounds.items():
             raw[key] = finite(raw[key], low, high, key)
@@ -128,6 +156,10 @@ class ZoneConfig:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+    @property
+    def target_linked(self):
+        return self.source_kind == "st1820" or self.source_kind == "climate" and self.sync_target
 
 
 def validate_assignments(zones: list[ZoneConfig]) -> None:
@@ -166,6 +198,7 @@ class Temperature:
 
 
 def choose_temperature(config: ZoneConfig, wall: Reading, references: list[Reading]) -> Temperature:
+    wall_max_age = config.source_max_age if config.source_kind == "sensor" else config.max_age
     if config.temperature_mode == "references":
         values = [r.value for r in references if r.valid(config.max_age)]
         if values:
@@ -179,10 +212,13 @@ def choose_temperature(config: ZoneConfig, wall: Reading, references: list[Readi
                 mean,
                 len(values),
             )
-        if wall.valid(config.max_age):
+        if wall.valid(wall_max_age):
             return Temperature(wall.value + config.fallback_offset, "fallback", "info", "reference_fallback")
-    elif wall.valid(config.max_age):
-        return Temperature(wall.value + config.manual_offset, "st1820")
+    elif wall.valid(wall_max_age):
+        return Temperature(
+            wall.value + config.manual_offset,
+            {"st1820": "st1820", "climate": "thermostat", "sensor": "sensor"}[config.source_kind],
+        )
     return Temperature(None, "none", "alarm", "no_temperature")
 
 
@@ -257,6 +293,7 @@ class Controller:
         running: bool = True,
         actuator_available: bool = True,
         local_timeout: bool = True,
+        ventilation_hold: bool = False,
     ) -> ZoneState:
         s, c = self.state, self.config
         if not local_timeout:
@@ -277,11 +314,11 @@ class Controller:
             s.reason = "lease_expired" if expired or s.reason == "lease_expired" else "controller_paused"
             return s
         s.temperature = choose_temperature(c, wall, references)
-        if summer or not s.enabled:
+        if summer or not s.enabled or ventilation_hold:
             s.filtered = None
             s.filter_source = "none"
             self._switch(False, now)
-            s.reason = "summer" if summer else "disabled"
+            s.reason = "summer" if summer else "disabled" if not s.enabled else "ventilation"
             return s
         if s.temperature.value is None:
             # No lease renewal. Preserve the last command until its local expiry.

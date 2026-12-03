@@ -416,8 +416,8 @@ test("all UI translations have German and English counterparts", () => {
   for (const pair of Object.values(REASONS)) assert.equal(pair.length, 2);
 });
 test("domain status labels are available in both languages", () => {
-  assert.equal(label("fallback"), "ST1820 mit Rückfalloffset");
-  assert.equal(label("fallback", "en"), "ST1820 with fallback offset");
+  assert.equal(label("fallback"), "Hauptquelle mit Rückfalloffset");
+  assert.equal(label("fallback", "en"), "Primary source with fallback offset");
 });
 test("empty history is handled without an invalid SVG", () => {
   assert.equal(chart([]), "");

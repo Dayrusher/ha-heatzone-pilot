@@ -137,7 +137,9 @@ test(
       innerHTML: "",
       addEventListener() {},
       querySelector(selector) {
-        return ["#wizardForm", "#dialogForm"].includes(selector)
+        return ["#wizardForm", "#dialogForm", "#ventilationForm"].includes(
+          selector,
+        )
           ? { reportValidity: () => true }
           : null;
       },
@@ -263,5 +265,76 @@ test(
     assert.equal(panel._dialog, null);
     assert.equal(panel.zone.state.temperature.value, 21.5);
     assert.equal(panel.zone.state.temperature.severity, "info");
+    // The same wizard supports a sensor without a physical wall setpoint.
+    await click("add");
+    formValues = [["name", "Sensor only"]];
+    await click("wizard:next");
+    formValues = [
+      ["source_kind", "sensor"],
+      ["polarity", "NC"],
+    ];
+    await click("wizard:next");
+    formValues = [
+      ["temperature_mode", "manual"],
+      ["manual_offset", "0"],
+    ];
+    await click("wizard:next");
+    formValues = [
+      ["smoothing", "0"],
+      ["min_on", "0"],
+      ["min_off", "0"],
+      ["source_max_age", "180"],
+    ];
+    await click("wizard:next");
+    formValues = [];
+    await click("wizard:save");
+    const sensor = panel._state.zones.at(-1);
+    panel._selected = sensor.config.id;
+    assert.equal(sensor.config.source_kind, "sensor");
+    assert.equal(sensor.config.sync_target, false);
+    assert.equal(sensor.config.source_max_age, 10800);
+    await panel._request("target", { zone_id: sensor.config.id, value: 24 });
+    await click("sim");
+    assert.ok(!shadow.innerHTML.includes('name="target"'));
+    formValues = [
+      ["wall", "20"],
+      ["humidity", "45"],
+      ["wall_online", "on"],
+      ["actuator_online", "on"],
+    ];
+    await click("sim:save");
+    assert.equal(panel.zone.state.target, 24);
+    assert.equal(panel.zone.state.opened, true);
+    await click("ventilation:" + sensor.config.id);
+    assert.equal(panel._dialog.kind, "ventilation");
+    assert.ok(shadow.innerHTML.includes('name="vent_notify_after"'));
+    assert.ok(!/name="vent_auto_pause"[^>]*checked/.test(shadow.innerHTML));
+    formValues = [
+      ["vent_enabled", "on"],
+      ["vent_notifications", "on"],
+      ["vent_reminder_enabled", "on"],
+      ["vent_use_humidity", "on"],
+      ["vent_notify_after", "5"],
+      ["vent_remind_after", "15"],
+    ];
+    await click("ventilation:save");
+    assert.equal(panel._dialog, null);
+    assert.equal(panel.zone.config.ventilation.notify_after, 300);
+    assert.equal(panel.zone.config.ventilation.remind_after, 900);
+    assert.equal(panel.zone.config.ventilation.auto_pause, false);
+    assert.equal(panel.zone.state.opened, true);
+    await click("ventilation:" + sensor.config.id);
+    await click("ventilation:defaults");
+    assert.equal(panel._dialog.config.notify_after, 600);
+    assert.equal(panel._dialog.config.enabled, false);
+    assert.equal(panel.zone.config.ventilation.notify_after, 300); // Draft only until Save.
+    formValues = [
+      ["vent_notifications", "on"],
+      ["vent_reminder_enabled", "on"],
+      ["vent_use_humidity", "on"],
+    ];
+    await click("ventilation:save");
+    assert.equal(panel.zone.config.ventilation.enabled, false);
+    assert.equal(panel.zone.config.ventilation.notify_after, 600);
   },
 );

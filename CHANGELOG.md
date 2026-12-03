@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0b1 — 2026-12-03
+
+- Support standalone HA temperature sensors and other HA thermostats, with independent optional humidity and configurable battery report age. Store local targets or optionally synchronize generic climates through HA. Preserve legacy ST1820 behavior and restrict calibration RPC to ST1820 mode.
+- Add opt-in airing inference from report-driven temperature/absolute-humidity trends, configurable notice/reminder times, editable thresholds, and restore defaults. Expose a native Airing inferred binary sensor and live diagnostics.
+- Offer a separate OFF-by-default heating pause with recovery/max-duration limits that preserves targets and enabled preferences. Change airing settings without disabling the zone.
+- Extend the standalone browser simulator, 369-point differential traces, generic HA adapter tests, and installed-Core restart/entity tests. Document sleeping-sensor limitations; no personal HA installation or device configuration was changed.
+
 ## 0.3.0b9 — 2026-12-02
 
 - Add humidity to History with a teal line, an independent 0–100% axis, legend, and mouse/touch/keyboard tooltip.

@@ -1,6 +1,7 @@
 """Transactional orchestration of the real control path, testable via fake RPC."""
 
 import asyncio
+import time
 from copy import deepcopy
 
 from .core import ValidationError
@@ -69,7 +70,7 @@ class ActiveRunner:
             data["actuator_online"] = False
             engine.executions[zid] = {"status": "error", "issue": str(error) or "device_command_failed"}
         self.wall_readings.pop(zid, None)
-        if data.get("wall_online"):
+        if config.source_kind == "st1820" and data.get("wall_online"):
             try:
                 async with asyncio.timeout(10):
                     reading = await self.protocol.wall(config)
@@ -92,6 +93,9 @@ class ActiveRunner:
                 data["wall_reported"] = reading["temperature"]
                 data["device_offset"] = reading["offset"]
                 data["target"] = reading["target"]
+                data["sample_id"] = f"st1820:{reading['stamp']}:{data.get('humidity')}"
+                if reading["stamp"] > 1000000000:
+                    data["sample_age"] = max(0, time.time() - reading["stamp"])
                 self.wall_readings[zid] = reading
             except (DeviceError, TimeoutError):
                 # Native Shelly still decides whether its temperature is valid.
@@ -157,7 +161,7 @@ class ActiveRunner:
         elif (
             data.get("actuator_online")
             and not state.opened
-            and state.reason in ("satisfied", "summer", "disabled")
+            and state.reason in ("satisfied", "summer", "disabled", "ventilation")
         ):
             self.faults.pop(zid, None)
             execution.update(status="observed", issue=None)
@@ -210,11 +214,18 @@ class ActiveRunner:
             async with asyncio.timeout(5):
                 # Read immediately before writing: an older HA/cache value must
                 # not masquerade as a physical edit during acknowledgement.
-                baseline = await self.protocol.get_target(config)
+                baseline = (
+                    await self.protocol.get_target(config)
+                    if config.source_kind == "st1820"
+                    else self.adapter.get_target(config)
+                )
                 sync.old_wall = sync.target = baseline
                 engine.inputs[zid]["target"] = baseline
                 engine.controllers[zid].state.target = baseline
-                await self.protocol.set_target(config, sync.pending)
+                if config.source_kind == "st1820":
+                    await self.protocol.set_target(config, sync.pending)
+                else:
+                    await self.adapter.set_target(config, sync.pending)
         except (ValidationError, TimeoutError):
             sync.fail("not_confirmed")
             raise DeviceError("setpoint_not_confirmed") from None

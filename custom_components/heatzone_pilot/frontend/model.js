@@ -29,6 +29,30 @@ export const duration = (value) =>
         : `${(value / 3600).toFixed(1)} h`;
 
 const ERRORS = {
+  unsupported_temperature_sensor: [
+    "Wähle einen gültigen Temperatursensor aus.",
+    "Select a valid temperature sensor.",
+  ],
+  unsupported_humidity_sensor: [
+    "Wähle einen gültigen Luftfeuchtigkeitssensor aus.",
+    "Select a valid humidity sensor.",
+  ],
+  unsupported_target: [
+    "Dieses Thermostat unterstützt keinen einzelnen Sollwert. Deaktiviere den Sollwertabgleich oder wähle ein geeignetes Gerät.",
+    "This thermostat does not support a single target. Disable setpoint synchronization or select a suitable device.",
+  ],
+  ventilation_temperature_thresholds: [
+    "Der Temperaturgrenzwert ohne Feuchtebestätigung darf nicht kleiner als der kombinierte Grenzwert sein.",
+    "The temperature-only threshold must not be smaller than the corroborated threshold.",
+  ],
+  ventilation_notification_times: [
+    "Die Schließerinnerung darf nicht vor dem ersten Lüftungshinweis liegen.",
+    "The window-check reminder must not precede the first airing notice.",
+  ],
+  ventilation_config: [
+    "Bitte die Lüftungseinstellungen prüfen.",
+    "Please check the airing settings.",
+  ],
   invalid_device_response: [
     "Die Geräterückmeldung ist unvollständig oder ungültig. Eine neue Freigabe wird nicht bestätigt.",
     "Device feedback is incomplete or invalid. No new lease is confirmed.",
@@ -102,8 +126,8 @@ const ERRORS = {
     "This actuator is already assigned to another zone.",
   ],
   unsupported_thermostat: [
-    "Wähle einen ST1820 aus der offiziellen Shelly-Integration aus.",
-    "Select an ST1820 from the official Shelly integration.",
+    "Wähle ein geeignetes Thermostat aus. Im ST1820-Modus ist ein ST1820 aus der offiziellen Shelly-Integration erforderlich.",
+    "Select a suitable thermostat. ST1820 mode requires an ST1820 from the official Shelly integration.",
   ],
   unsupported_actuator: [
     "Wähle einen geeigneten Schaltaktor aus Home Assistant aus.",
@@ -156,6 +180,21 @@ export function errorText(message, lang = "de") {
       : "Die Aktion ist fehlgeschlagen. Prüfe die Eingaben und die Verbindung.";
 }
 export const REASONS = {
+  sensor: ["Temperatursensor mit Offset", "Temperature sensor with offset"],
+  thermostat: ["Raumthermostat mit Offset", "Room thermostat with offset"],
+  local: ["Sollwert nur in HeatZone", "Setpoint managed in HeatZone"],
+  setpoint_local: ["HeatZone-Sollwert geändert", "HeatZone target changed"],
+  ventilation: [
+    "Heizpause wegen vermutetem Lüften",
+    "Heating paused for inferred airing",
+  ],
+  ventilation_settings_saved: [
+    "Lüftungseinstellungen gespeichert",
+    "Airing settings saved",
+  ],
+  ventilation_open: ["Lüften vermutet", "Airing inferred"],
+  ventilation_reminder: ["Bitte Fenster prüfen", "Please check the windows"],
+  ventilation_ended: ["Lüftungssignal abgeklungen", "Airing signal subsided"],
   using_reported_temperature: [
     "ST1820-Meldewert unverändert; Offset-Metadaten fehlen",
     "Using the ST1820 report unchanged; offset metadata unavailable",
@@ -198,7 +237,10 @@ export const REASONS = {
   monitor_only: ["Nur Überwachung", "Monitoring only"],
   references: ["Referenzmittelwert", "Reference average"],
   st1820: ["ST1820 mit Offset", "ST1820 with offset"],
-  fallback: ["ST1820 mit Rückfalloffset", "ST1820 with fallback offset"],
+  fallback: [
+    "Hauptquelle mit Rückfalloffset",
+    "Primary source with fallback offset",
+  ],
   none: ["Keine", "None"],
   reference_partial: [
     "Einzelne Referenzsensoren fehlen",
@@ -250,6 +292,58 @@ export function label(value, lang = "de") {
 
 export const TEXT = {
   de: {
+    sourceKind: "Raumgerät / Haupttemperaturquelle",
+    source_st1820: "ST1820 mit Geräteabgleich",
+    source_climate: "Anderes HA-Thermostat",
+    source_sensor: "Temperatursensor ohne Wandthermostat",
+    temperatureSensor: "Temperatursensor",
+    humiditySensor: "Luftfeuchtigkeitssensor (optional)",
+    optionalHumidity: "Keiner / Luftfeuchte des Raumgeräts verwenden",
+    genericThermostat: "HA-Thermostat",
+    genericSync: "Sollwert mit diesem Thermostat synchronisieren",
+    primaryReading: "Messwert der Hauptquelle",
+    primaryManual: "Hauptquelle mit manuellem Offset",
+    sourceMaxAge: "Max. Alter der Hauptsensor-/Feuchtemeldung (min)",
+    sensorHelp:
+      "Kein ST1820 erforderlich. Den Sollwert stellst du in HeatZone ein. Ein Batteriesensor kann zwischen Meldungen schlafen; sein Messwertalter ist einstellbar. Es werden keine Sollwerte oder Offsets an den Sensor geschrieben.",
+    softwareOffsetHelp:
+      "Bei anderen Quellen wirkt der Offset ausschließlich in HeatZone. Es wird keine Gerätekalibrierung verändert.",
+    ventilation: "Lüftungserkennung",
+    ventDuration: "Dauer seit vermutetem Lüftungsbeginn",
+    ventAbsolute: "Absolute Luftfeuchte (für Erkennung)",
+    ventSampleAge: "Alter der letzten Erkennungsmessung",
+    ventPauseRemaining: "Maximale Heizpause verbleibend",
+    ventPaused: "Heizpause bestätigt",
+    ventHelp:
+      "Erkennt ein mögliches Lüftungssignal, keine tatsächliche Fensterposition. Standard: 0,8 °C Abfall und möglichst 0,5 g/m³ weniger absolute Feuchte innerhalb 10 Minuten; ohne Feuchtebestätigung 1,5 °C. Die automatische Heizpause ist AUS. Sie verändert weder den Sollwert noch den EIN/AUS-Schalter der Zone und ist zeitlich begrenzt. Speichern übernimmt deine Änderungen.",
+    ventBatteryHelp:
+      "Es zählen neue Messmeldungen, nicht bloß wiederholte HA-Abfragen. Bei Batteriesensoren können Erkennung und Erinnerungen verspätet sein oder ausbleiben. Zeiten beginnen bei der vermuteten Erkennung, nicht beim tatsächlichen Fensteröffnen. Globale Benachrichtigungseinstellungen gelten weiterhin.",
+    ventAdvanced: "Erkennungsparameter und weitere Zeiten",
+    ventReset: "Lüftungs-Standardwerte wiederherstellen",
+    vent_enabled: "Lüftungserkennung für diese Zone aktivieren",
+    vent_auto_pause: "Heizung bei vermutetem Lüften automatisch unterbrechen",
+    vent_notifications: "Lüftungshinweise senden",
+    vent_reminder_enabled: "Zusätzliche Schließerinnerung senden",
+    vent_use_humidity: "Absolute Luftfeuchte zur Bestätigung verwenden",
+    vent_window_seconds: "Vergleichszeitraum (min)",
+    vent_temperature_drop: "Temperaturabfall mit Feuchtebestätigung (°C)",
+    vent_humidity_drop: "Abfall der absoluten Luftfeuchte (g/m³)",
+    vent_temperature_only_drop: "Temperaturabfall ohne Feuchtebestätigung (°C)",
+    vent_confirm_seconds: "Bestätigungszeit des Signals (min)",
+    vent_recovery_rise: "Temperaturerholung zum Beenden (°C)",
+    vent_recovery_seconds: "Bestätigungszeit der Erholung (min)",
+    vent_notify_after: "Erster Hinweis nach Erkennung (min)",
+    vent_remind_after: "Fenster-prüfen-Erinnerung nach Erkennung (min)",
+    vent_repeat_seconds: "Erinnerung wiederholen alle (min; 0 = nie)",
+    vent_max_sample_age: "Max. Messwertalter für Erkennung/Hinweise (min)",
+    vent_pair_skew: "Max. Zeitabstand Temperatur/Feuchte (min)",
+    vent_max_pause: "Maximale automatische Heizpause (min)",
+    vent_status_disabled: "Erkennung ausgeschaltet",
+    vent_status_learning: "Warte auf Vergleichsmessungen",
+    vent_status_pending: "Lüftungssignal wird geprüft",
+    vent_status_airing: "Lüften vermutet",
+    vent_status_idle: "Kein aktuelles Lüftungssignal",
+    vent_status_stale: "Messungen für Lüftungserkennung fehlen / zu alt",
     overview: "Übersicht",
     zones: "Heizzonen",
     live: "Live-Monitor",
@@ -268,7 +362,7 @@ export const TEXT = {
     monitor: "Nur Überwachung",
     control: "Aktive Regelung",
     controlNotice:
-      "Aktive Regelung · Zugeordnete Ventile und ST1820 werden angesteuert. Ausgang und lokale Heizfreigabe werden zurückgelesen. Dokumentierter Prüfstand unter Dokumentation.",
+      "Aktive Regelung · Zugeordnete Aktoren und bei aktiviertem Abgleich die Raumthermostate werden angesteuert. Ausgang und lokale Heizfreigabe werden zurückgelesen. Dokumentierter Prüfstand unter Dokumentation.",
     deviceOffset: "ST1820-Geräteoffset",
     calibration: "Display-Korrektur",
     execution: "Geräterückmeldung",
@@ -313,7 +407,7 @@ export const TEXT = {
       "Shelly-RPC-Ausgang: Schalt-Timer und persistenter Rückstelltimer werden im Gerät geprüft. Nach einem Software-Neustart beginnt die volle Freigabedauer erneut. Eine Leistungsmessung ist nicht erforderlich.",
     select: "Bitte auswählen",
     virtualHardware:
-      "Virtuelles ST1820 und virtueller Aktor. Deine realen Geräte bleiben unberührt.",
+      "Virtuelle Temperaturquelle und virtueller Aktor. Deine realen Geräte bleiben unberührt.",
     manual: "ST1820 mit manuellem Offset",
     references: "Externe Referenzsensoren",
     offset: "Zusätzlicher Offset (°C)",
@@ -321,7 +415,7 @@ export const TEXT = {
     refCount: "Anzahl virtueller Referenzsensoren",
     refSelect: "Referenzsensoren auswählen",
     refHelp:
-      "Bei Sensorausfällen werden verbleibende Referenzen verwendet. Fallen alle aus, übernimmt der ST1820 mit Rückfalloffset. Ein Alarm entsteht erst ohne gültige Temperatur.",
+      "Bei Sensorausfällen werden verbleibende Referenzen verwendet. Fallen alle aus, übernimmt die Hauptquelle mit Rückfalloffset. Ein Alarm entsteht erst ohne gültige Temperatur.",
     offsetHelp:
       "Zusätzliche Korrektur zur gespeicherten ST1820-Basis. Aktive Regelung gleicht den Geräteoffset im unterstützten Bereich ab. Manuelle Änderungen warten nicht auf die 15-Minuten-Frist; eine neue Temperaturmeldung kann noch ausstehen.",
     minOn: "Mindestöffnungszeit (min)",
@@ -348,7 +442,7 @@ export const TEXT = {
     humidity: "Luftfeuchtigkeit (%)",
     humidityHistory: "Luftfeuchtigkeit",
     wallTarget: "Sollwert am Wandgerät",
-    online: "ST1820 erreichbar",
+    online: "Temperaturquelle erreichbar",
     actorOnline: "Aktor erreichbar",
     unavailable: "Ausfall",
     reference: "Referenzsensor",
@@ -450,6 +544,59 @@ export const TEXT = {
       "Die Zuordnung wird entfernt; reale Ausgänge bleiben unverändert.",
   },
   en: {
+    sourceKind: "Room device / primary temperature source",
+    source_st1820: "ST1820 with device calibration",
+    source_climate: "Other HA thermostat",
+    source_sensor: "Temperature sensor without wall thermostat",
+    temperatureSensor: "Temperature sensor",
+    humiditySensor: "Humidity sensor (optional)",
+    optionalHumidity: "None / use room-device humidity",
+    genericThermostat: "HA thermostat",
+    genericSync: "Synchronize the setpoint with this thermostat",
+    primaryReading: "Primary source reading",
+    primaryManual: "Primary source with manual offset",
+    sourceMaxAge: "Maximum primary/humidity report age (min)",
+    sensorHelp:
+      "No ST1820 required. Set the target in HeatZone. A battery sensor may sleep between reports; its maximum report age is adjustable. No target or offset commands are written to the sensor.",
+    softwareOffsetHelp:
+      "For other sources, the offset only changes HeatZone's control reading. Device calibration is not modified.",
+    ventilation: "Airing detection",
+    ventDuration: "Time since inferred airing start",
+    ventAbsolute: "Absolute humidity (for inference)",
+    ventSampleAge: "Age of last inference measurement",
+    ventPauseRemaining: "Maximum heating pause remaining",
+    ventPaused: "Heating pause confirmed",
+    ventHelp:
+      "Infers a possible airing signal, not a physical window position. Defaults: a 0.8 °C drop corroborated where possible by a 0.5 g/m³ absolute humidity drop within 10 minutes; 1.5 °C without humidity corroboration. Automatic heating pause is OFF. It does not change the target or the zone's ON/OFF preference and has a maximum duration. Save applies changes.",
+    ventBatteryHelp:
+      "Only new reports count as observations, not repeated HA polling. Battery sensors may delay or miss detection and reminders. Timers start at inferred detection, not actual window opening. Global notification settings still apply.",
+    ventAdvanced: "Detection parameters and further timings",
+    ventReset: "Restore airing defaults",
+    vent_enabled: "Enable airing detection for this zone",
+    vent_auto_pause: "Automatically pause heating when airing is inferred",
+    vent_notifications: "Send airing notices",
+    vent_reminder_enabled: "Send an additional window-check reminder",
+    vent_use_humidity: "Use absolute humidity for corroboration",
+    vent_window_seconds: "Comparison window (min)",
+    vent_temperature_drop: "Temperature drop with humidity corroboration (°C)",
+    vent_humidity_drop: "Absolute humidity drop (g/m³)",
+    vent_temperature_only_drop:
+      "Temperature drop without humidity corroboration (°C)",
+    vent_confirm_seconds: "Signal confirmation time (min)",
+    vent_recovery_rise: "Temperature recovery to end inference (°C)",
+    vent_recovery_seconds: "Recovery confirmation time (min)",
+    vent_notify_after: "First notice after detection (min)",
+    vent_remind_after: "Window-check reminder after detection (min)",
+    vent_repeat_seconds: "Repeat reminder every (min; 0 = never)",
+    vent_max_sample_age: "Maximum report age for inference/notices (min)",
+    vent_pair_skew: "Maximum temperature/humidity report skew (min)",
+    vent_max_pause: "Maximum automatic heating pause (min)",
+    vent_status_disabled: "Detection disabled",
+    vent_status_learning: "Waiting for comparison reports",
+    vent_status_pending: "Checking an airing signal",
+    vent_status_airing: "Airing inferred",
+    vent_status_idle: "No current airing signal",
+    vent_status_stale: "Inference measurements missing / too old",
     overview: "Overview",
     zones: "Heating zones",
     live: "Live monitor",
@@ -468,7 +615,7 @@ export const TEXT = {
     monitor: "Monitoring only",
     control: "Active control",
     controlNotice:
-      "Active control · Assigned valves and ST1820 devices are controlled. Output and local heating leases are read back. See Documentation for the recorded test results.",
+      "Active control · Assigned actuators and room thermostats with synchronization enabled are controlled. Output and local heating leases are read back. See Documentation for the recorded test results.",
     deviceOffset: "ST1820 device offset",
     calibration: "Display correction",
     execution: "Device feedback",
@@ -513,7 +660,7 @@ export const TEXT = {
       "Shelly RPC output: The switching timer and persistent return timer are checked on the device. A software reboot starts the full lease duration again. Power measurement is not required.",
     select: "Select",
     virtualHardware:
-      "Virtual ST1820 and actuator. Your real devices remain untouched.",
+      "Virtual temperature source and actuator. Your real devices remain untouched.",
     manual: "ST1820 with manual offset",
     references: "External reference sensors",
     offset: "Additional offset (°C)",
@@ -521,7 +668,7 @@ export const TEXT = {
     refCount: "Number of virtual reference sensors",
     refSelect: "Select reference sensors",
     refHelp:
-      "Remaining reference sensors are averaged. When all fail, the ST1820 takes over with the fallback offset. An alarm is raised only when no valid temperature remains.",
+      "Remaining reference sensors are averaged. When all fail, the primary source takes over with the fallback offset. An alarm is raised only when no valid temperature remains.",
     offsetHelp:
       "Additional correction relative to the saved ST1820 baseline. Active control synchronizes the device offset within its supported range. Manual changes bypass the 15-minute interval; a new temperature report may still be pending.",
     minOn: "Minimum open time (min)",
@@ -548,7 +695,7 @@ export const TEXT = {
     humidity: "Humidity (%)",
     humidityHistory: "Humidity",
     wallTarget: "Wall thermostat target",
-    online: "ST1820 online",
+    online: "Primary source online",
     actorOnline: "Actuator online",
     unavailable: "Failure",
     reference: "Reference sensor",

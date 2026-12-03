@@ -19,6 +19,7 @@ ACTIONS = (
     "enable",
     "summer",
     "notifications",
+    "ventilation",
     "simulation_input",
     "pause",
     "advance",

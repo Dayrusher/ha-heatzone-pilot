@@ -89,7 +89,7 @@ class ZoneSensor(ZoneEntity, SensorEntity):
             self._attr_native_unit_of_measurement,
             self._attr_state_class,
         ) = SENSORS[key]
-        if key in ("filtered", "deviation", "blocked"):
+        if key in ("filtered", "deviation", "blocked", "wall"):
             del self._attr_name
             self._attr_translation_key = key
         if key in ("reason", "sync", "lease"):

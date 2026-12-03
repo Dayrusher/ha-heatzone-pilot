@@ -1,6 +1,10 @@
 /** Offline browser port of the Python simulation domain. No device or network I/O.
  * Differential fixtures compare command snapshots with tools/simulator.py.
  */
+import {
+  parseVentilation,
+  VentilationDetector,
+} from "../custom_components/heatzone_pilot/frontend/ventilation.js";
 const simCopy = (value) => JSON.parse(JSON.stringify(value));
 const simFail = (code) => {
   throw new Error(code);
@@ -31,6 +35,12 @@ const SIM_DEFAULTS = {
   name: "Zone",
   group: "",
   thermostat: "",
+  source_kind: "st1820",
+  temperature_sensor: "",
+  humidity_sensor: "",
+  source_max_age: 10800,
+  sync_target: true,
+  ventilation: {},
   actuator: "",
   references: [],
   polarity: "NC",
@@ -63,6 +73,7 @@ const SIM_BOUNDS = {
   target_step: [0.1, 1],
   lease_seconds: [600, 86400],
   renew_seconds: [30, 3600],
+  source_max_age: [60, 86400],
 };
 function simZone(data) {
   if (!simObject(data)) simFail("zone");
@@ -83,6 +94,8 @@ function simZone(data) {
   for (const [key, domain] of [
     ["thermostat", "climate"],
     ["actuator", "switch"],
+    ["temperature_sensor", "sensor"],
+    ["humidity_sensor", "sensor"],
   ]) {
     if (
       typeof c[key] !== "string" ||
@@ -90,6 +103,15 @@ function simZone(data) {
     )
       simFail(key);
   }
+  if (!["st1820", "climate", "sensor"].includes(c.source_kind))
+    simFail("source_kind");
+  simBool(c.sync_target, "sync_target");
+  if (c.source_kind === "sensor") {
+    c.thermostat = "";
+    c.sync_target = false;
+  } else c.temperature_sensor = "";
+  if (c.source_kind === "st1820") c.sync_target = true;
+  c.ventilation = parseVentilation(c.ventilation);
   if (
     !Array.isArray(c.references) ||
     c.references.length > 20 ||
@@ -319,7 +341,7 @@ function simTemperature(c, input) {
     input.wall,
     input.ages.wall ?? 0,
     input.wall_online,
-    c.max_age,
+    c.source_kind === "sensor" ? c.source_max_age : c.max_age,
   );
   if (c.temperature_mode === "references") {
     const values = c.references
@@ -349,7 +371,13 @@ function simTemperature(c, input) {
         issue: "reference_fallback",
       };
   } else if (wall)
-    return { ...result, value: input.wall + c.manual_offset, source: "st1820" };
+    return {
+      ...result,
+      value: input.wall + c.manual_offset,
+      source: { st1820: "st1820", climate: "thermostat", sensor: "sensor" }[
+        c.source_kind
+      ],
+    };
   return { ...result, severity: "alarm", issue: "no_temperature" };
 }
 class SimController {
@@ -408,7 +436,7 @@ class SimController {
     s.relay = this.config.polarity === "NC" ? opened : !opened;
     if (!opened) s.lease_deadline = s.last_renewed = null;
   }
-  evaluate(now, input, summer, paused) {
+  evaluate(now, input, summer, paused, ventilationHold = false) {
     const c = this.config,
       s = this.state,
       elapsed =
@@ -439,10 +467,10 @@ class SimController {
       return;
     }
     s.temperature = simTemperature(c, input);
-    if (summer || !s.enabled) {
+    if (summer || !s.enabled || ventilationHold) {
       resetFilter();
       this.switch(false, now);
-      s.reason = summer ? "summer" : "disabled";
+      s.reason = summer ? "summer" : !s.enabled ? "disabled" : "ventilation";
       return;
     }
     if (s.temperature.value === null || !input.actuator_online) {
@@ -491,7 +519,7 @@ class SimController {
   }
 }
 export class BrowserSimulator {
-  constructor(version = "0.3.0b9") {
+  constructor(version = "0.4.0b1") {
     this.version = version;
     this.zones = new Map();
     this.summer = false;
@@ -544,6 +572,7 @@ export class BrowserSimulator {
         s.filter_source = "none";
         old.sync = new SimSync(s.target);
         old.inputs.target = s.target;
+        old.ventilation = new VentilationDetector();
       }
     } else {
       const controller = new SimController(c);
@@ -551,6 +580,7 @@ export class BrowserSimulator {
         config: c,
         controller,
         sync: new SimSync(controller.state.target),
+        ventilation: new VentilationDetector(),
         inputs: {
           wall: 21,
           target: controller.state.target,
@@ -565,6 +595,8 @@ export class BrowserSimulator {
       });
     }
     const zone = this.zones.get(c.id);
+    if (c.source_kind === "sensor" || !c.sync_target)
+      zone.sync.status = "local";
     for (const ref of c.references)
       if (!Object.hasOwn(zone.inputs.references, ref))
         zone.inputs.references[ref] = 21;
@@ -635,6 +667,16 @@ export class BrowserSimulator {
           value === null ? null : simNumber(value, -40, 85, "reference");
     }
     Object.assign(z.inputs, clean);
+    if (
+      Object.keys(data).some((k) =>
+        ["wall", "humidity", "wall_online"].includes(k),
+      )
+    )
+      Object.assign(z.inputs, {
+        sample_id: this.now,
+        sample_age: 0,
+        humidity_age: 0,
+      });
     if (Object.hasOwn(data, "target")) this.event(id, "wall_setpoint_changed");
   }
   notify(id, zone, lastRenewed) {
@@ -643,9 +685,13 @@ export class BrowserSimulator {
     if (state.temperature.issue) issues.add(state.temperature.issue);
     if (!zone.inputs.actuator_online) issues.add("actuator_unavailable");
     if (
-      !["initializing", "synchronized", "device_changed", "pending"].includes(
-        zone.sync.status,
-      )
+      ![
+        "initializing",
+        "synchronized",
+        "device_changed",
+        "pending",
+        "local",
+      ].includes(zone.sync.status)
     )
       issues.add("sync_error");
     if (issues.has("no_temperature") || issues.has("actuator_unavailable")) {
@@ -706,9 +752,41 @@ export class BrowserSimulator {
     for (const [id, z] of this.zones) {
       const s = z.controller.state,
         lastRenewed = s.last_renewed;
-      if (!this.paused)
+      if (
+        !this.paused &&
+        (z.config.source_kind === "st1820" ||
+          (z.config.source_kind === "climate" && z.config.sync_target))
+      )
         s.target = z.sync.observe(z.inputs.target, now, z.inputs.wall_online);
-      z.controller.evaluate(now, z.inputs, this.summer, this.paused);
+      if (z.config.source_kind === "sensor" || !z.config.sync_target) {
+        z.sync.status = "local";
+        z.inputs.target = s.target;
+      }
+      const ended = z.ventilation.update(now, z.inputs, z.config.ventilation, {
+        running: !this.paused,
+      });
+      if (!this.paused && this.notifications.enabled) {
+        if (
+          ended !== null &&
+          z.config.ventilation.notifications &&
+          this.notifications.recovery
+        )
+          this.ventilationNotice(id, {
+            issue: "ventilation_ended",
+            elapsed: ended,
+            severity: "info",
+            rule: "Lüftungssignal abgeklungen",
+          });
+        for (const notice of z.ventilation.notices(now, z.config.ventilation))
+          this.ventilationNotice(id, notice);
+      }
+      z.controller.evaluate(
+        now,
+        z.inputs,
+        this.summer,
+        this.paused,
+        z.ventilation.snapshot(now, z.config.ventilation).heating_paused,
+      );
       if (s.reason !== z.lastReason) {
         this.event(id, s.reason);
         z.lastReason = s.reason;
@@ -719,7 +797,10 @@ export class BrowserSimulator {
         temperature: s.temperature.value,
         target: s.target,
         wall: z.inputs.wall,
-        humidity: z.inputs.wall_online ? z.inputs.humidity : null,
+        humidity:
+          z.config.humidity_sensor || z.inputs.wall_online
+            ? z.inputs.humidity
+            : null,
         opened: s.opened,
       };
       if (z.history.at(-1)?.time === now)
@@ -748,6 +829,10 @@ export class BrowserSimulator {
       ),
     };
   }
+  ventilationNotice(id, notice) {
+    this.event(id, notice.issue, "info");
+    this.events[0].notification = notice;
+  }
   snapshot() {
     return simCopy({
       version: this.version,
@@ -772,6 +857,16 @@ export class BrowserSimulator {
         sync: z.sync,
         execution: null,
         calibration: null,
+        ventilation: {
+          ...z.ventilation.snapshot(this.now, z.config.ventilation),
+          pause_requested: z.ventilation.snapshot(
+            this.now,
+            z.config.ventilation,
+          ).heating_paused,
+          heating_paused:
+            z.ventilation.snapshot(this.now, z.config.ventilation)
+              .heating_paused && z.controller.state.opened === false,
+        },
         inputs: z.inputs,
         history: z.history.slice(-240),
       })),
@@ -786,6 +881,7 @@ export class BrowserSimulator {
         thermostats: [],
         actuators: [],
         sensors: [],
+        humidity_sensors: [],
         notify_targets: [],
       },
     });
@@ -809,9 +905,26 @@ export class BrowserSimulator {
         const z = this.zone(payload.zone_id);
         if (this.paused) simFail("controller_paused");
         const value = z.controller.normalize(payload.value);
+        if (z.config.source_kind === "sensor" || !z.config.sync_target) {
+          z.controller.state.target = z.sync.target = z.inputs.target = value;
+          z.sync.status = "local";
+          this.event(payload.zone_id, "setpoint_local");
+          break;
+        }
         z.sync.request(value, z.inputs.target, this.now, z.inputs.wall_online);
         z.inputs.target = value;
         this.event(payload.zone_id, "setpoint_requested");
+        break;
+      }
+      case "ventilation": {
+        const z = this.zone(payload.zone_id),
+          settings = parseVentilation(payload.settings);
+        if (JSON.stringify(settings) !== JSON.stringify(z.config.ventilation))
+          z.ventilation = new VentilationDetector();
+        z.config.ventilation = settings;
+        z.controller.config = z.config;
+        this.revision++;
+        this.event(payload.zone_id, "ventilation_settings_saved");
         break;
       }
       case "enable": {
