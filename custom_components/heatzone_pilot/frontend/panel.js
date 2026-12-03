@@ -18,6 +18,8 @@ import {
   nearestSample,
   reduceHistory,
   clipHistory,
+  zoomHistory,
+  panHistory,
 } from "./history.js";
 import { VENTILATION_DEFAULTS, VENTILATION_FIELDS } from "./ventilation.js";
 
@@ -86,6 +88,8 @@ export class HeatZonePilotPanel extends HTMLElement {
     this._historyData = null;
     this._historyLoading = "";
     this._historyCustom = {};
+    this._historyZoom = null;
+    this._smoothCurves = true;
     this.shadowRoot.addEventListener("pointermove", (e) =>
       this._chartPointer(e),
     );
@@ -115,17 +119,27 @@ export class HeatZonePilotPanel extends HTMLElement {
         this._render();
       }
       if (e.target.name === "selectedZone") {
+        this._historyZoom = null;
+        this._chartActive = false;
         this._selected = e.target.value;
         this._render();
         if (this._page === "history") this._loadHistory(true);
       }
       if (e.target.name === "historyPeriod") {
+        this._historyZoom = null;
+        this._chartActive = false;
         this._historyPeriod = e.target.value;
         this._historyOffset = 0;
         this._render();
         this._loadHistory(true);
       }
+      if (e.target.name === "smoothCurves") {
+        this._smoothCurves = e.target.checked;
+        this._render();
+      }
       if (e.target.name === "historyStart" || e.target.name === "historyEnd") {
+        this._historyZoom = null;
+        this._chartActive = false;
         this._historyCustom[
           e.target.name === "historyStart" ? "start" : "end"
         ] = e.target.value;
@@ -272,12 +286,13 @@ export class HeatZonePilotPanel extends HTMLElement {
     return `<label class="check"><input type="checkbox" name="${esc(name)}" ${value ? "checked" : ""}>${esc(text)}</label>`;
   }
   _render() {
+    if (this._page === "zones") this._page = "overview";
     const s = this._state;
     this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${new URL("panel.css", import.meta.url).href}">
       <header><div class="brand">${this._button("menu", "☰", 'class="menu" aria-label="Home Assistant menu"')}<div class="brand-icon">⌁</div><div><strong>HeatZone <span>Pilot</span></strong><small>Advanced Heating Management</small></div></div>
       <div class="header-right"><span class="version">${esc(s?.version ?? "")}</span><select name="language" aria-label="Language"><option value="de" ${this._lang === "de" ? "selected" : ""}>DE</option><option value="en" ${this._lang === "en" ? "selected" : ""}>EN</option></select></div></header>
-      <nav aria-label="HeatZone Pilot">${["overview", "zones", "live", "history", "notifications", "help"].map((p) => this._button(`page:${p}`, this.t(p), `class="nav ${this._page === p ? "active" : ""}" aria-current="${this._page === p ? "page" : "false"}"`)).join("")}</nav>
-      <main>${
+      <nav aria-label="HeatZone Pilot">${["overview", "live", "history", "notifications", "help"].map((p) => this._button(`page:${p}`, this.t(p), `class="nav ${this._page === p ? "active" : ""}" aria-current="${this._page === p ? "page" : "false"}"`)).join("")}</nav>
+      <main class="${this._page === "history" ? "history-main" : ""}">${
         s
           ? `<div class="mode-row"><span class="badge ${s.simulation ? "sim" : "monitor"}">${esc(this.t(s.mode === "control" ? "control" : s.simulation ? "simulation" : "monitor"))}</span><span class="subtle">${s.simulation ? `${this.t("elapsed")}: ${duration(s.now)}` : this.t("hardwareChecks")}</span></div>
         <div class="notice">${esc(this.t(s.mode === "control" ? "controlNotice" : s.simulation ? "simNotice" : "monitorNotice"))}</div>`
@@ -334,7 +349,7 @@ export class HeatZonePilotPanel extends HTMLElement {
       ${s.temperature.issue ? `<div class="inline-note ${s.temperature.severity === "alarm" ? "alarm" : ""}">${esc(this.l(s.temperature.issue))}</div>` : ""}
       ${c.ventilation?.enabled ? `<div class="inline-note">${esc(this.t("vent_status_" + (z.ventilation?.status ?? "learning")))}${z.ventilation?.active ? ` · ${duration(z.ventilation.elapsed)}` : ""}${z.ventilation?.heating_paused ? ` · ${esc(this.t("ventPaused"))}` : ""}</div>` : ""}
       <div class="card-actions">${this._button(`target:${c.id}`, this.t("target"), !sim ? "disabled" : "")}${this._button(`edit:${c.id}`, this.t("edit"))}${this._button(`live:${c.id}`, this.t("live"))}${this._button(`ventilation:${c.id}`, this.t("ventilation"))}</div>
-      ${this._page === "zones" ? `<div class="card-actions">${this._button(`delete:${c.id}`, this.t("remove"), 'class="danger"')}</div>` : ""}</article>`;
+      <div class="card-actions">${this._button(`delete:${c.id}`, this.t("remove"), 'class="danger"')}</div></article>`;
   }
   _zonePicker() {
     return this._select(
@@ -498,9 +513,26 @@ export class HeatZonePilotPanel extends HTMLElement {
           }
         : null;
     }
+    this._historyBase = data;
+    if (
+      data &&
+      Number.isFinite(data.start) &&
+      Number.isFinite(data.end) &&
+      this._historyZoom?.key === key
+    ) {
+      const view = panHistory(this._historyZoom, data, 0);
+      if (view)
+        data = {
+          ...data,
+          ...view,
+          samples: clipHistory(data.samples, view.start, view.end),
+        };
+    }
     this._plot = data;
     const svg = data
-      ? chart(reduceHistory(data.samples), this._lang, data)
+      ? chart(reduceHistory(data.samples), this._lang, data, {
+          smooth: this._smoothCurves !== false,
+        })
       : "";
     const period = this._historyPeriod ?? "24h";
     const controls = `<div class="history-controls">${this._select(
@@ -524,10 +556,45 @@ export class HeatZonePilotPanel extends HTMLElement {
           : data?.error
             ? this.t("historyUnavailable")
             : this.t("noHistory");
+    const zoomed =
+      !!data &&
+      (data.start > this._historyBase.start + 0.001 ||
+        data.end < this._historyBase.end - 0.001);
+    const zoomFactor =
+      data && data.end > data.start
+        ? (this._historyBase.end - this._historyBase.start) /
+          (data.end - data.start)
+        : 1;
+    const zoomControls = `<div class="chart-toolbar"><div class="chart-zoom" role="group" aria-label="${esc(this.t("zoomControls"))}">${[
+      [
+        "pan-left",
+        "←",
+        "zoomLeft",
+        !svg || !zoomed || data.start <= this._historyBase.start + 0.001,
+      ],
+      ["zoom-out", "−", "zoomOut", !svg || !zoomed],
+      ["zoom-in", "+", "zoomIn", !svg || data.end - data.start <= 60],
+      [
+        "pan-right",
+        "→",
+        "zoomRight",
+        !svg || !zoomed || data.end >= this._historyBase.end - 0.001,
+      ],
+    ]
+      .map(([action, text, label, disabled]) =>
+        this._button(
+          "history:" + action,
+          text,
+          `class="chart-icon" aria-label="${esc(this.t(label))}" title="${esc(this.t(label))}" ${disabled ? "disabled" : ""}`,
+        ),
+      )
+      .join(
+        "",
+      )}<span class="zoom-factor">${Number(zoomFactor.toFixed(1))}×</span>${this._button("history:zoom-reset", this.t("zoomReset"), !zoomed ? "disabled" : "")}</div>${this._check("smoothCurves", this.t("smoothCurves"), this._smoothCurves !== false)}</div>`;
     return `<div class="section-head"><h1>${esc(this.t("history"))}</h1>${this._zonePicker()}</div>${this._simulationTools()}
-      <section class="card"><h2>${esc(z.config.name)}</h2>${controls}${custom}<p class="subtle">${Number.isFinite(data?.start) ? esc(`${new Date(data.start * 1000).toLocaleString(this._lang)} – ${new Date(data.end * 1000).toLocaleString(this._lang)}`) : ""}</p>
+      <section class="card"><h2>${esc(z.config.name)}</h2>${controls}${custom}${zoomControls}<p class="subtle">${Number.isFinite(data?.start) ? esc(`${new Date(data.start * 1000).toLocaleString(this._lang)} – ${new Date(data.end * 1000).toLocaleString(this._lang)}`) : ""}</p>
       ${svg ? `<div class="history-chart" tabindex="0" role="group" aria-label="${esc(this.t("chartHelp"))}">${svg}<div class="chart-crosshair" hidden></div><div class="chart-tooltip" role="status" hidden></div></div><p class="subtle">${esc(this.t("chartHelp"))}</p>` : `<p role="status">${esc(message)}</p>`}
-      <div class="legend"><span class="control-line">${esc(this.t("actual"))}</span><span class="target-line">${esc(this.t("target"))}</span><span class="wall-line">${esc(this._wallLabel(z.config))}</span><span class="humidity-line">${esc(this.t("humidityHistory"))}</span><span class="heating-on">${esc(this.t("heatingOn"))}</span><span class="heating-off">${esc(this.t("heatingOff"))}</span><span class="heating-unknown">${esc(this.t("heatingUnknown"))}</span></div><p class="subtle">${esc(this.t("heatingHistoryHelp"))}</p><p class="subtle">${esc(this.t("recorder"))}</p></section>`;
+      <div class="legend"><span class="control-line">${esc(this.t("actual"))}</span><span class="target-line">${esc(this.t("target"))}</span><span class="wall-line">${esc(this._wallLabel(z.config))}</span><span class="humidity-line">${esc(this.t("humidityHistory"))}</span><span class="heating-on">${esc(this.t("heatingOn"))}</span><span class="heating-off">${esc(this.t("heatingOff"))}</span><span class="heating-unknown">${esc(this.t("heatingUnknown"))}</span></div><p class="subtle">${esc(this.t("curveHelp"))}</p><p class="subtle">${esc(this.t("heatingHistoryHelp"))}</p><p class="subtle">${esc(this.t("recorder"))}</p></section>`;
   }
   _historyKey() {
     return JSON.stringify([
@@ -1098,7 +1165,40 @@ export class HeatZonePilotPanel extends HTMLElement {
       this._render();
       return;
     }
+    if (
+      [
+        "history:zoom-in",
+        "history:zoom-out",
+        "history:zoom-reset",
+        "history:pan-left",
+        "history:pan-right",
+      ].includes(action)
+    ) {
+      if (action === "history:zoom-reset") this._historyZoom = null;
+      else if (this._plot && this._historyBase) {
+        const view = action.includes("pan-")
+          ? panHistory(
+              this._plot,
+              this._historyBase,
+              action.endsWith("left") ? -1 : 1,
+            )
+          : zoomHistory(
+              this._plot,
+              this._historyBase,
+              action.endsWith("in") ? 0.5 : 2,
+              this._chartHoverTime,
+            );
+        if (view) this._historyZoom = { ...view, key: this._historyKey() };
+      }
+      this._chartActive = false;
+      this._render();
+      return;
+    }
     if (action.startsWith("history:")) {
+      if (action === "history:previous" || action === "history:next") {
+        this._historyZoom = null;
+        this._chartActive = false;
+      }
       if (action === "history:previous") this._historyOffset--;
       if (action === "history:next")
         this._historyOffset = Math.min(0, this._historyOffset + 1);
@@ -1122,7 +1222,8 @@ export class HeatZonePilotPanel extends HTMLElement {
       return;
     }
     if (action.startsWith("page:")) {
-      this._page = action.split(":")[1];
+      const page = action.split(":")[1];
+      this._page = page === "zones" ? "overview" : page;
       this._render();
       if (this._page === "history") await this._loadHistory();
       return;

@@ -7,8 +7,134 @@ import {
   reduceHistory,
   heatingIntervals,
   clipHistory,
+  zoomHistory,
+  panHistory,
+  curvePath,
 } from "../custom_components/heatzone_pilot/frontend/history.js";
 import { chart } from "../custom_components/heatzone_pilot/frontend/model.js";
+
+test("zoom keeps a hovered timestamp in place and clamps time bounds and minimum span", () => {
+  const bounds = { start: 0, end: 3600 };
+  assert.deepEqual(zoomHistory(bounds, bounds, 0.5), { start: 900, end: 2700 });
+  assert.deepEqual(zoomHistory(bounds, bounds, 0.5, 900), {
+    start: 450,
+    end: 2250,
+  });
+  assert.deepEqual(zoomHistory({ start: 0, end: 120 }, bounds, 0.5, 0), {
+    start: 0,
+    end: 60,
+  });
+  assert.deepEqual(zoomHistory({ start: 3540, end: 3600 }, bounds, 0.5, 3600), {
+    start: 3540,
+    end: 3600,
+  });
+  assert.deepEqual(zoomHistory({ start: 100, end: 200 }, bounds, 100), bounds);
+  assert.deepEqual(
+    zoomHistory({ start: 0, end: 30 }, { start: 0, end: 30 }, 0.5),
+    { start: 0, end: 30 },
+  );
+  for (const factor of [NaN, 0, -1])
+    assert.equal(zoomHistory(bounds, bounds, factor), null);
+});
+
+test("time panning never leaves the loaded rolling or calendar range", () => {
+  const bounds = { start: 100, end: 1000 };
+  assert.deepEqual(panHistory({ start: 300, end: 600 }, bounds, -1), {
+    start: 100,
+    end: 400,
+  });
+  assert.deepEqual(panHistory({ start: 600, end: 900 }, bounds, 1), {
+    start: 700,
+    end: 1000,
+  });
+  assert.deepEqual(panHistory({ start: 0, end: 1800 }, bounds, 0), bounds);
+  assert.equal(panHistory(bounds, bounds, NaN), null);
+});
+
+test("soft curves pass through measured spikes without overshooting adjacent readings", () => {
+  const points = [
+    { x: 0, y: 20 },
+    { x: 0.1, y: 22 },
+    { x: 30, y: 20 },
+    { x: 70, y: 20 },
+    { x: 71, y: 21 },
+    { x: 100, y: 19 },
+  ];
+  const path = curvePath(points);
+  const segments = [
+    ...path.matchAll(
+      /C([-\d.]+),([-\d.]+) ([-\d.]+),([-\d.]+) ([-\d.]+),([-\d.]+)/g,
+    ),
+  ];
+  assert.equal(segments.length, points.length - 1);
+  segments.forEach((match, i) => {
+    const [, x1, y1, x2, y2, x, y] = match.map(Number);
+    assert.equal(x, points[i + 1].x);
+    assert.equal(y, points[i + 1].y);
+    for (let j = 0; j <= 100; j++) {
+      const t = j / 100,
+        u = 1 - t;
+      const value =
+        u ** 3 * points[i].y +
+        3 * u * u * t * y1 +
+        3 * u * t * t * y2 +
+        t ** 3 * y;
+      assert.ok(
+        value >= Math.min(points[i].y, y) - 0.002 &&
+          value <= Math.max(points[i].y, y) + 0.002,
+      );
+      assert.ok(x1 >= points[i].x - 0.001 && x2 <= x + 0.001);
+    }
+  });
+  assert.doesNotMatch(curvePath(points, false), /C/);
+  assert.deepEqual(points[1], { x: 0.1, y: 22 });
+});
+
+test("soft curves split at missing and unordered points and show isolated observations", () => {
+  const path = curvePath([
+    { x: 0, y: 20 },
+    { x: 1, y: 21 },
+    null,
+    { x: 2, y: 22 },
+    { x: 3, y: 20 },
+    { x: 4, y: 21 },
+    null,
+    { x: 5, y: 19 },
+  ]);
+  assert.equal((path.match(/M/g) || []).length, 3);
+  assert.match(path, /M5,19 l0.001,0$/);
+  assert.doesNotMatch(
+    curvePath([
+      { x: 1, y: 20 },
+      { x: 1, y: 21 },
+      { x: 0, y: 22 },
+      { x: 2, y: NaN },
+    ]),
+    /NaN|Infinity|undefined/,
+  );
+});
+
+test("history reduction retains every data gap and setpoint edge", () => {
+  const samples = Array.from({ length: 10000 }, (_, time) => ({
+    time,
+    temperature: 20,
+    target: 21,
+    humidity: 50,
+  }));
+  for (const time of [502, 512, 522, 532]) samples[time].temperature = null;
+  samples[503].temperature = 24;
+  samples[515].target = 23;
+  const reduced = reduceHistory(samples, 10);
+  for (const time of [502, 503, 512, 513, 522, 523, 532, 533, 515, 516])
+    assert.ok(reduced.includes(samples[time]), String(time));
+  const svg = chart(reduced);
+  assert.equal(
+    (svg.match(/data-series="temperature" d="([^"]*)"/)[1].match(/M/g) || [])
+      .length,
+    5,
+  );
+  assert.match(svg, /data-series="target" d="[^\"]*H/);
+});
 
 test("rolling periods and navigation use exact bounds", () => {
   for (const [period, span] of [
@@ -123,7 +249,7 @@ test("humidity uses a separate fixed percent axis and preserves gaps", () => {
   assert.match(svg, />0 %<\/text>/);
   assert.match(svg, />100 %<\/text>/);
   const path = svg.match(/data-series="humidity" d="([^"]*)"/)[1];
-  assert.match(path, /^M45.0,175.0 L281.7,30.0\s+M755.0,102.5$/);
+  assert.match(path, /^M45,345 L281.667,30\s+M755,187.5 l0.001,0$/);
 });
 
 test("humidity-only history renders while missing and out-of-range values remain empty", () => {
@@ -131,7 +257,7 @@ test("humidity-only history renders while missing and out-of-range values remain
     { time: 0, humidity: 40 },
     { time: 1, humidity: 50 },
   ]);
-  assert.match(svg, /data-series="humidity" d="M45.0,117.0 L755.0,102.5"/);
+  assert.match(svg, /data-series="humidity" d="M45,219 L755,187.5"/);
   assert.doesNotMatch(svg, /text-anchor="end">[\d.]+°/);
   assert.equal(
     chart([

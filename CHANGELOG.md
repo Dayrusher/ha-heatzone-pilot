@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0b3 — 2026-12-03
+
+- Merge Overview and Zones into one Overview with all zone controls and management actions; retain closure and confirmation checks for removal.
+
+- Enlarge the History chart and page width, soften comparison strokes, and use rounded joins and constant screen stroke widths.
+- Add optional shape-preserving soft curves without averaging measurements or changing regulation. Preserve gaps, extrema and stepped targets.
+- Add time-axis +/− zoom, bounded left/right pan, zoom factor and whole-period reset, with local cached rendering and synchronized heating/tooltip ranges.
+- Preserve every data-gap boundary and target change during dense history reduction; cover overshoot limits, spikes, gaps, zoom bounds, caching, raw values and the standalone bundle controls.
+
 ## 0.4.0b2 — 2026-12-03
 
 - Add a valve-state heating track below History curves: amber open, gray closed, dashed unknown, with tooltip state and a shared time axis.

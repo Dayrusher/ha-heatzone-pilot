@@ -98,6 +98,37 @@ test("zone power switch is available on both card pages and read-only in monitor
   }
 });
 
+test("one Overview retains zone management and legacy navigation without bypassing removal checks", async () => {
+  const view = panel("control");
+  await clickAction(view, "page:zones");
+  assert.equal(view._page, "overview");
+  assert.equal(
+    (view.shadowRoot.innerHTML.match(/data-action="page:overview"/g) || [])
+      .length,
+    1,
+  );
+  assert.doesNotMatch(view.shadowRoot.innerHTML, /data-action="page:zones"/);
+  for (const action of [
+    "target:a",
+    "edit:a",
+    "live:a",
+    "ventilation:a",
+    "delete:a",
+  ])
+    assert.ok(
+      view.shadowRoot.innerHTML.includes(`data-action="${action}"`),
+      action,
+    );
+  await clickAction(view, "delete:a");
+  assert.equal(view._dialog, null);
+  assert.equal(view._error, TEXT.de.editDisabled);
+  view._clearError();
+  view._state.zones[0].state.opened = false;
+  await clickAction(view, "delete:a");
+  assert.equal(view._dialog.kind, "delete");
+  assert.equal(view._state.zones.length, 1); // Removal still requires confirmation.
+});
+
 test("edit warning remains for fifteen seconds despite automatic refresh", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
   const view = panel("control");
@@ -334,15 +365,15 @@ test("chart pointer shows timestamp and values, clamps tooltip and hides missing
   assert.match(tooltip.innerHTML, /Luftfeuchtigkeit/);
   assert.match(tooltip.innerHTML, /50.0 %/);
   assert.match(tooltip.innerHTML, /Ventil geschlossen/);
-  assert.equal(points.humidity.attributes.cy, 102.5);
-  assert.equal(points.temperature.attributes.cy, 59);
+  assert.equal(points.humidity.attributes.cy, 187.5);
+  assert.equal(points.temperature.attributes.cy, 93);
   assert.equal(parseFloat(line.style.left), (755 / 820) * 100);
   assert.equal(points.wall.style.display, "none");
   assert.ok(parseFloat(tooltip.style.left) <= 770);
   view._showChartPoint(0);
   assert.match(tooltip.innerHTML, /Ventil offen/);
   assert.match(tooltip.innerHTML, /0.0 %/);
-  assert.equal(points.humidity.attributes.cy, 175);
+  assert.equal(points.humidity.attributes.cy, 345);
   view._plot.samples[0].humidity = null;
   view._plot.samples[0].opened = null;
   view._showChartPoint(0);
@@ -449,9 +480,72 @@ test("history gaps interrupt paths instead of inventing temperatures", () => {
   ]);
   assert.ok(!svg.includes("NaN"));
   assert.ok(svg.includes('role="img"'));
-  const control = svg.match(
-    /<path d="([^"]*)"[^>]*stroke="var\(--primary-color/,
-  )[1];
+  const control = svg.match(/<path data-series="temperature" d="([^"]*)"/)[1];
   assert.equal((control.match(/M/g) || []).length, 2);
   assert.equal((control.match(/L/g) || []).length, 0);
+});
+
+test("time zoom and pan use cached data, preserve raw readings and reset to the full period", async () => {
+  const view = panel("monitor");
+  view._page = "history";
+  view._historyPeriod = "1h";
+  view._historyData = {
+    key: view._historyKey(),
+    start: 0,
+    end: 3600,
+    samples: [
+      { time: 0, temperature: 20, target: 21, opened: false },
+      { time: 1200, temperature: 22, target: 21, opened: true },
+      { time: 2400, temperature: 20, target: 21, opened: false },
+      { time: 3600, temperature: 21, target: 21, opened: false },
+    ],
+  };
+  const original = structuredClone(view._historyData);
+  view._hass = {
+    callWS: () => {
+      throw Error("Zoom must not call HA");
+    },
+  };
+  view._render();
+  assert.match(view.shadowRoot.innerHTML, /viewBox="0 0 820 420"/);
+  assert.match(view.shadowRoot.innerHTML, /aria-label="Zeitachse vergrößern"/);
+  await clickAction(view, "history:zoom-in");
+  assert.equal(view._plot.end - view._plot.start, 1800);
+  assert.match(view.shadowRoot.innerHTML, />2×<\/span>/);
+  await clickAction(view, "history:pan-left");
+  assert.equal(view._plot.start, 0);
+  await clickAction(view, "history:pan-right");
+  assert.equal(view._plot.start, 1800);
+  await clickAction(view, "history:zoom-out");
+  assert.equal(view._plot.start, 0);
+  assert.equal(view._plot.end, 3600);
+  await clickAction(view, "history:zoom-in");
+  await clickAction(view, "history:zoom-reset");
+  assert.equal(view._historyZoom, null);
+  assert.equal(view._plot.start, 0);
+  assert.equal(view._plot.end, 3600);
+  assert.deepEqual(view._historyData, original);
+});
+
+test("zoom controls disable without history and an old zone view cannot crop another zone", () => {
+  const view = panel("control");
+  view._page = "history";
+  view._render();
+  assert.match(
+    view.shadowRoot.innerHTML,
+    /data-action="history:zoom-in"[^>]*disabled/,
+  );
+  view._historyData = {
+    key: view._historyKey(),
+    start: 0,
+    end: 3600,
+    samples: [
+      { time: 0, temperature: 20 },
+      { time: 3600, temperature: 21 },
+    ],
+  };
+  view._historyZoom = { key: "another-zone", start: 1800, end: 2400 };
+  view._render();
+  assert.equal(view._plot.start, 0);
+  assert.equal(view._plot.end, 3600);
 });

@@ -2,6 +2,12 @@
 
 ## Zone card controls
 
+From **0.4.0b3**, Overview and the former Zones page are a single **Overview**. It contains every zone's ON/OFF switch, target, Edit, Live monitor, Airing detection and Remove actions. The duplicated Zones navigation tab is removed. Removal keeps the existing confirmed-closure check in active control and the separate confirmation dialog. No zone configuration or entity is removed by this navigation change.
+
+From **0.4.0b3**, the History chart is taller and uses more available desktop width. **Soft lines** use shape-preserving interpolation with no measurement averaging, no overshoot between adjacent points, and no effect on control smoothing. The primary-source comparison line is subdued and stroke widths remain constant on screen. Disable Soft lines for straight connections. The tooltip continues to show recorded values, and targets remain stepped. Data-gap boundaries, isolated points and short target changes are preserved during reduction.
+
+The chart toolbar provides **+ / −** for time-axis zoom, **← / →** to pan within the selected period, and **Whole period** to reset. The last inspected timestamp is used as the zoom focus when it lies in the view; otherwise the center is used. Zoom cannot leave the selected base period or go below one minute (unless the whole period is shorter). Numeric curves, heating track and tooltip all follow the visible range. These actions use cached data without another HA request or device write. Changing zone, calendar/rolling period or custom dates resets zoom; refreshing history keeps it. Zoom and Soft lines are local panel-session choices and do not alter zone configuration.
+
 From 0.3.0b7, Overview and Zones show an ON/OFF switch beside each card's NC/NO indicator. It controls whether that zone may regulate; ON does not mean the valve is currently open. Switching OFF requests immediate closure without waiting for the normal minimum open time. Pending feedback is shown, duplicate requests are blocked, and monitoring disables the switch. Editing/removal remains blocked until the output is confirmed closed, including when an OFF preference is already stored but closure failed or is unknown.
 
 The edit/remove warning remains visible for 15 seconds across automatic refreshes. An explicit successful action or dismissal can resolve it earlier. A new error replaces the old notice without being cleared by its old timer.

@@ -133,9 +133,12 @@ test(
         return this.has(key) ? [this.get(key)] : [];
       }
     }
+    const listeners = new Map();
     const shadow = {
       innerHTML: "",
-      addEventListener() {},
+      addEventListener(name, listener) {
+        listeners.set(name, listener);
+      },
       querySelector(selector) {
         return ["#wizardForm", "#dialogForm", "#ventilationForm"].includes(
           selector,
@@ -336,5 +339,24 @@ test(
     await click("ventilation:save");
     assert.equal(panel.zone.config.ventilation.enabled, false);
     assert.equal(panel.zone.config.ventilation.notify_after, 600);
+    await panel._request("advance", { seconds: 600 });
+    await panel._request("simulation_input", {
+      zone_id: sensor.config.id,
+      values: { wall: 21 },
+    });
+    panel._page = "history";
+    panel._historyPeriod = "1h";
+    panel._render();
+    assert.ok(shadow.innerHTML.includes('viewBox="0 0 820 420"'));
+    await click("history:zoom-in");
+    assert.equal(panel._plot.end - panel._plot.start, 1800);
+    listeners.get("change")({
+      target: { name: "smoothCurves", checked: false },
+    });
+    assert.equal(panel._smoothCurves, false);
+    assert.ok(!shadow.innerHTML.match(/data-series="temperature" d="[^\"]*C/));
+    await click("history:zoom-reset");
+    assert.equal(panel._plot.end - panel._plot.start, 3600);
+    assert.equal(panel.zone.state.target, 24);
   },
 );

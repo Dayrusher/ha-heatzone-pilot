@@ -152,6 +152,9 @@ main {
   padding: 24px 32px 50px;
   margin: auto;
 }
+main.history-main {
+  max-width: 1560px;
+}
 .mode-row {
   display: flex;
   gap: 12px;
@@ -529,14 +532,43 @@ dd {
 .history-chart svg {
   margin-top: 0;
 }
+.history-line {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.chart-toolbar,
+.chart-zoom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.chart-toolbar {
+  justify-content: space-between;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--hz-border);
+}
+.chart-icon {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 20px;
+  padding: 6px 12px;
+}
+.zoom-factor {
+  min-width: 40px;
+  text-align: center;
+  color: var(--hz-muted);
+  font-variant-numeric: tabular-nums;
+}
 .history-chart:focus-visible {
   outline: 2px solid var(--primary-color);
   outline-offset: 4px;
 }
 .chart-crosshair {
   position: absolute;
-  top: 12.5%;
-  bottom: 16.67%;
+  top: 7.14%;
+  bottom: 10.95%;
   border-left: 1px dashed var(--primary-text-color, #777);
   pointer-events: none;
 }

@@ -1,5 +1,10 @@
 /** Pure view helpers. No network, dependencies, or Home Assistant internals. */
-import { CHART_LAYOUT, HISTORY_SERIES, heatingIntervals } from "./history.js";
+import {
+  CHART_LAYOUT,
+  HISTORY_SERIES,
+  heatingIntervals,
+  curvePath,
+} from "./history.js";
 export const esc = (value) =>
   String(value ?? "").replace(
     /[&<>"']/g,
@@ -514,6 +519,15 @@ export const TEXT = {
     previousPeriod: "Vorheriger Zeitraum",
     nextPeriod: "Nächster Zeitraum",
     refreshHistory: "Aktualisieren",
+    zoomIn: "Zeitachse vergrößern",
+    zoomControls: "Diagrammzoom",
+    zoomOut: "Zeitachse verkleinern",
+    zoomReset: "Ganzer Zeitraum",
+    zoomLeft: "Ausschnitt nach links verschieben",
+    zoomRight: "Ausschnitt nach rechts verschieben",
+    smoothCurves: "Weiche Linien",
+    curveHelp:
+      "Weiche Linien verbinden die Messpunkte ohne Mittelwertbildung oder zusätzliche Verzögerung der Regelung. Der Tooltip zeigt die gespeicherten Werte. + und − zoomen die Zeitachse; die Pfeile verschieben den Ausschnitt.",
     historyFrom: "Von",
     historyTo: "Bis",
     chartHelp:
@@ -773,6 +787,15 @@ export const TEXT = {
     previousPeriod: "Previous period",
     nextPeriod: "Next period",
     refreshHistory: "Refresh",
+    zoomIn: "Zoom in on time axis",
+    zoomControls: "Diagram zoom",
+    zoomOut: "Zoom out on time axis",
+    zoomReset: "Whole period",
+    zoomLeft: "Move view to the left",
+    zoomRight: "Move view to the right",
+    smoothCurves: "Soft lines",
+    curveHelp:
+      "Soft lines connect measured points without averaging or adding control delay. The tooltip shows recorded values. + and − zoom the time axis; the arrows move the view.",
     historyFrom: "From",
     historyTo: "To",
     chartHelp:
@@ -811,7 +834,7 @@ export const TEXT = {
   },
 };
 
-export function chart(samples, lang = "de", bounds = null) {
+export function chart(samples, lang = "de", bounds = null, options = {}) {
   if (!Array.isArray(samples) || samples.length < 2) return "";
   const values = samples
     .flatMap((s) => [s.temperature, s.target, s.wall])
@@ -843,6 +866,18 @@ export function chart(samples, lang = "de", bounds = null) {
     bottom - ((bottom - top) * (v - low)) / Math.max(1, high - low);
   const rhY = (v) => bottom - ((bottom - top) * v) / 100;
   const path = (key) => {
+    if (key !== "target")
+      return curvePath(
+        samples.map((s) => {
+          const value = s[key];
+          return typeof value === "number" &&
+            Number.isFinite(value) &&
+            (key !== "humidity" || validHumidity(value))
+            ? { x: x(s.time), y: key === "humidity" ? rhY(value) : y(value) }
+            : null;
+        }),
+        options.smooth !== false,
+      );
     let pen = false;
     return samples
       .map((s) => {
@@ -901,10 +936,10 @@ export function chart(samples, lang = "de", bounds = null) {
   return `<svg viewBox="0 0 ${width} ${height}" data-low="${low}" data-high="${high}" role="img" aria-label="${lang === "en" ? "Temperature, humidity and heating history" : "Temperatur-, Luftfeuchtigkeits- und Heizverlauf"}">
     <g fill="currentColor" font-size="11">${ticks}${timeTicks}</g>
     <g data-series="heating" aria-label="${esc(TEXT[lang].heatingHistory)}"><text x="${left - 7}" y="${heatingBottom - 2}" text-anchor="end" fill="currentColor" font-size="10">${esc(TEXT[lang].heatingTrack)}</text>${heating}</g>
-    <path d="${path("wall")}" fill="none" stroke="var(--hz-wall, #8a94a6)" stroke-width="1.5"/>
-    <path d="${path("target")}" fill="none" stroke="var(--hz-target, #c68a27)" stroke-width="2" stroke-dasharray="5 4"/>
-    <path d="${path("temperature")}" fill="none" stroke="var(--primary-color, #4d70e8)" stroke-width="2.5"/>
-    <path data-series="humidity" d="${path("humidity")}" fill="none" stroke="var(--hz-humidity, #168b83)" stroke-width="2"/>
+    <path data-series="wall" d="${path("wall")}" class="history-line" fill="none" stroke="var(--hz-wall, #8a94a6)" stroke-width="1.25" opacity=".55"/>
+    <path data-series="target" d="${path("target")}" class="history-line" fill="none" stroke="var(--hz-target, #c68a27)" stroke-width="1.75" stroke-dasharray="6 5"/>
+    <path data-series="temperature" d="${path("temperature")}" class="history-line" fill="none" stroke="var(--primary-color, #4d70e8)" stroke-width="2.25"/>
+    <path data-series="humidity" d="${path("humidity")}" class="history-line" fill="none" stroke="var(--hz-humidity, #168b83)" stroke-width="1.75"/>
     ${HISTORY_SERIES.map((key) => `<circle data-point="${key}" r="4" fill="var(--${key === "temperature" ? "primary-color" : `hz-${key}`})" stroke="var(--card-background-color, #fff)" stroke-width="2" style="display:none"/>`).join("")}
   </svg>`;
 }

@@ -1,4 +1,4 @@
-# Test report — HeatZone Pilot 0.4.0b2
+# Test report — HeatZone Pilot 0.4.0b3
 
 Status: 3 December 2026. Generic source and airing checks used emulated devices, the offline browser, and isolated Core only; personal HA was not installed, configured or updated. The active protocol path is implemented and tested with independent device emulation. Authorized short Gen4 timer/reboot and ST1820 KVS tests took place on 30 November; settings were restored afterward. The 1 December offset-delay investigation was read only. The 0.3.0b7 card/timing checks used only the local virtual browser demo; personal HA and devices were not changed. On 2 December, the user accepted the 24-hour and ST1820 offset/display items; authorized real HA and 1PM Gen3 software restarts recovered successfully without a thermal actuator. See the hardware plan for limits and observations.
 
@@ -8,13 +8,19 @@ Status: 3 December 2026. Generic source and airing checks used emulated devices,
 | --- | --- | --- |
 | Domain logic, failures/boundaries, simulator, protocol, packaging | Python 3.12.16, unittest | 155 passed |
 | Isolated HA adapter contracts | Python 3.14.2, HA Core 2026.11.3 | 57 passed |
-| Frontend, history, browser simulator | Node, node:test | 40 passed |
+| Frontend, history, browser simulator | Node, node:test | 48 passed |
 | Installed ZIP, real HTTP/WebSocket/Recorder/entity lifecycle | Isolated HA Core 2026.11.3 and frontend 20261028.8, loopback | Initial startup and separate-process restart passed |
 | Python lint/format | Ruff 0.17.6 | Passed |
 | JavaScript/CSS format | Prettier 3.7.4 | Passed |
 | Python syntax | compileall | Passed |
 
-Total: **252 individual tests plus two Core system scenarios**. The production manager uses the same ActiveRunner/ShellyProtocol exercised by emulated-device tests. Published commit results, including HACS and Hassfest, are available in [GitHub Actions](https://github.com/Dayrusher/ha-heatzone-pilot/actions).
+Total: **260 individual tests plus two Core system scenarios**. The production manager uses the same ActiveRunner/ShellyProtocol exercised by emulated-device tests. Published commit results, including HACS and Hassfest, are available in [GitHub Actions](https://github.com/Dayrusher/ha-heatzone-pilot/actions).
+
+## Larger chart, soft lines and zoom in 0.4.0b3
+
+An additional navigation test verifies that the unified Overview exposes every zone control, routes a legacy Zones action to Overview, and retains closure and confirmation checks for removal.
+
+Seven additional history/frontend tests verify time zoom bounds and focus, minimum span, pan clamping, reset, cached rendering without HA calls, unchanged raw samples, empty history and zone isolation. Shape-preserving cubic paths are sampled between all adjacent observations to check that spikes remain at their recorded values and no overshoot is introduced; missing/unordered points split paths. Every data-gap and target boundary survives reduction. The bundled offline frontend also exercises the actual zoom/reset controls and Soft lines change handler, keeping the local target unchanged. The taller layout's tooltip markers and percent axis are checked against the new geometry. These changes do not modify any backend regulation settings.
 
 ## Heating track in 0.4.0b2
 

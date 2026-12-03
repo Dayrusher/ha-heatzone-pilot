@@ -2,14 +2,14 @@
 
 **Room-by-room underfloor heating control for Home Assistant**, using a temperature sensor or thermostat, a suitable Home Assistant switch actuator, and optional reference sensors. ST1820-specific display calibration remains available. Shelly 1 Gen4 is supported through the official Shelly integration; power metering is optional.
 
-**Current public beta: [0.4.0b2](https://github.com/Dayrusher/ha-heatzone-pilot/releases/tag/v0.4.0b2). Tested compatibility target: Home Assistant Core 2026.11.3.** For beta downloads, open [Releases](https://github.com/Dayrusher/ha-heatzone-pilot/releases) and enable prereleases in HACS.
+**Current public beta: [0.4.0b3](https://github.com/Dayrusher/ha-heatzone-pilot/releases/tag/v0.4.0b3). Tested compatibility target: Home Assistant Core 2026.11.3.** For beta downloads, open [Releases](https://github.com/Dayrusher/ha-heatzone-pilot/releases) and enable prereleases in HACS.
 
 The interface supports English and German. Public documentation, contribution forms, and release descriptions are maintained in English.
 
 ## Features
 
 - An empty, five-step setup wizard with dynamic zones and optional floor/group names.
-- Per-zone ON/OFF switches directly on Overview and Zones cards, with confirmed closure before editing and a readable 15-second warning when editing is blocked.
+- One Overview for daily use and zone management: ON/OFF, targets, editing, live monitoring, airing settings and removal. Confirmed closure is required before editing/removal, with a readable 15-second warning when blocked.
 - Normally closed (NC) and normally open (NO) actuators. Valve state is inferred from relay state and polarity; there is no physical valve-position measurement.
 - Manual temperature correction or the average of valid reference sensors. If all references fail, a valid primary-source reading remains usable, with an optional fallback offset. This produces information, not a temperature alarm. A temperature alarm requires the loss of every valid temperature source.
 - Hysteresis, adjustable temperature smoothing, and configurable minimum open/closed times. The 60/30-minute defaults are experimental starting values, to be tuned together using actual heating curves. Summer mode, zone OFF, and an enabled airing pause close it immediately.
@@ -19,7 +19,7 @@ The interface supports English and German. Public documentation, contribution fo
 - Native climate, sensor, binary sensor, and summer-mode switch entities for dashboards and automations.
 - A live monitor, editable notification rules, configuration export, privacy-filtered diagnostics, and interactive temperature/humidity [history charts](docs/ENTITIES-AND-HISTORY.md).
 
-History includes a valve-state track below the curves: amber while open, gray while closed, and dashed when unknown. It follows the selected time range and retains short heating phases during chart reduction. This uses the existing valve binary sensor in Recorder, not measured heat flow.
+History offers a larger chart, optional shape-preserving soft lines, +/− time zoom, left/right pan and whole-period reset. Its valve-state track runs below the curves: amber while open, gray while closed, and dashed when unknown. It follows the selected time range and retains short heating phases during chart reduction. This uses the existing valve binary sensor in Recorder, not measured heat flow.
 
 ## Operating modes
 
@@ -79,7 +79,7 @@ Opening and renewal use the same relay state with `toggle_after`; renewal does n
 
 ## Validation status
 
-Version 0.4.0b2 passed **252 automated tests** and two additional isolated HA Core system scenarios. These cover domain logic, emulated device RPC, HA adapters, frontend behavior, and the installed ZIP through real HTTP/WebSocket/Recorder interfaces. [GitHub Actions](https://github.com/Dayrusher/ha-heatzone-pilot/actions) provides the published validation results, including HACS and Hassfest.
+Version 0.4.0b3 passed **260 automated tests** and two additional isolated HA Core system scenarios. These cover domain logic, emulated device RPC, HA adapters, frontend behavior, and the installed ZIP through real HTTP/WebSocket/Recorder interfaces. [GitHub Actions](https://github.com/Dayrusher/ha-heatzone-pilot/actions) provides the published validation results, including HACS and Hassfest.
 
 Short real Gen4 timer/reboot tests and ST1820 KVS checks are documented separately. The user confirmed relay switching, bidirectional setpoints, and ST1820 offset/display operation, and accepted the 24-hour timer item. Real HA and 1PM Gen3 software restarts and subsequent timer renewal were checked on 2 December without a thermal actuator. Humidity history uses the existing recorded sensor; no extra hardware is required. This is a public beta with a [specific hardware test plan](docs/HARDWARE-TESTPLAN.md), not a claim that every installation, firmware, or newer HA version has been validated.
 
@@ -110,8 +110,8 @@ For isolated Core tests, also install `home-assistant-frontend==20261028.8` and 
 
 ```sh
 python tools/package_release.py --output build
-python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.4.0b2-Integration.zip --config hzp-system-test --report build/core-initial.json
-python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.4.0b2-Integration.zip --config hzp-system-test --phase restart --report build/core-restart.json
+python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.4.0b3-Integration.zip --config hzp-system-test --report build/core-initial.json
+python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.4.0b3-Integration.zip --config hzp-system-test --phase restart --report build/core-restart.json
 ```
 
 The first phase needs an unused `hzp-system-*` directory; restart uses the same directory. The server binds only to `127.0.0.1:7183` and stops after the scenario. The real Shelly stack and external discovery are not started. The Windows test launcher is not a claim of supported production HA installation on Windows. Packaging excludes internal notes, personal configuration, downloaded dependencies, runtimes, and caches.

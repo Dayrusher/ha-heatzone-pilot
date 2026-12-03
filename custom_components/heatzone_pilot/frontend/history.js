@@ -2,14 +2,14 @@
 export const HISTORY_SERIES = ["temperature", "target", "wall", "humidity"];
 export const CHART_LAYOUT = {
   width: 820,
-  height: 240,
+  height: 420,
   left: 45,
   right: 755,
   top: 30,
-  bottom: 175,
-  heatingTop: 188,
-  heatingBottom: 200,
-  timeY: 224,
+  bottom: 345,
+  heatingTop: 360,
+  heatingBottom: 374,
+  timeY: 402,
 };
 export const HISTORY_PERIODS = [
   "1h",
@@ -133,7 +133,15 @@ export function reduceHistory(samples, buckets = 600) {
   // Keep every binary edge: a short heating phase must never disappear into
   // the temperature reduction, or move to the edge of a reduction bucket.
   for (let i = 1; i < samples.length; i++) {
-    if ((samples[i].opened ?? null) !== (samples[i - 1].opened ?? null)) {
+    if (
+      (samples[i].opened ?? null) !== (samples[i - 1].opened ?? null) ||
+      samples[i].target !== samples[i - 1].target ||
+      HISTORY_SERIES.some(
+        (key) =>
+          Number.isFinite(samples[i][key]) !==
+          Number.isFinite(samples[i - 1][key]),
+      )
+    ) {
       selected.add(i - 1);
       selected.add(i);
     }
@@ -165,6 +173,117 @@ export function reduceHistory(samples, buckets = 600) {
     }
   }
   return [...selected].sort((a, b) => a - b).map((i) => samples[i]);
+}
+
+/** Time-axis zoom/pan stays inside the loaded period and needs no HA writes. */
+export function zoomHistory(view, bounds, factor, anchor = null) {
+  if (
+    !view ||
+    !bounds ||
+    !Number.isFinite(factor) ||
+    factor <= 0 ||
+    ![view.start, view.end, bounds.start, bounds.end].every(Number.isFinite) ||
+    bounds.end <= bounds.start ||
+    view.end <= view.start
+  )
+    return null;
+  const full = bounds.end - bounds.start;
+  const span = Math.min(
+    full,
+    Math.max(Math.min(60, full), (view.end - view.start) * factor),
+  );
+  const at =
+    Number.isFinite(anchor) && anchor >= view.start && anchor <= view.end
+      ? anchor
+      : (view.start + view.end) / 2;
+  const ratio = (at - view.start) / (view.end - view.start);
+  const start = Math.max(
+    bounds.start,
+    Math.min(bounds.end - span, at - span * ratio),
+  );
+  return { start, end: start + span };
+}
+
+export function panHistory(view, bounds, direction) {
+  if (
+    !view ||
+    !bounds ||
+    ![view.start, view.end, bounds.start, bounds.end, direction].every(
+      Number.isFinite,
+    ) ||
+    bounds.end <= bounds.start ||
+    view.end <= view.start
+  )
+    return null;
+  const span = Math.min(view.end - view.start, bounds.end - bounds.start);
+  const start = Math.max(
+    bounds.start,
+    Math.min(bounds.end - span, view.start + direction * span),
+  );
+  return { start, end: start + span };
+}
+
+/** Shape-preserving cubic interpolation: measured extrema stay at their values.
+ * No moving average, predicted measurement or regulation filter is involved.
+ * null points split paths; limiting the tangents prevents spline overshoot.
+ */
+export function curvePath(points, smooth = true) {
+  const parts = [];
+  let segment = [];
+  const f = (value) => Number(value.toFixed(3));
+  const flush = () => {
+    if (!segment.length) return;
+    const p = segment;
+    parts.push(`M${f(p[0].x)},${f(p[0].y)}`);
+    if (p.length === 1) parts.push("l0.001,0");
+    if (!smooth || p.length < 3) {
+      for (const point of p.slice(1))
+        parts.push(`L${f(point.x)},${f(point.y)}`);
+    } else {
+      const slopes = p
+        .slice(1)
+        .map((point, i) => (point.y - p[i].y) / (point.x - p[i].x));
+      const tangents = [
+        slopes[0],
+        ...slopes
+          .slice(1)
+          .map((d, i) =>
+            slopes[i] * d <= 0 ? 0 : (2 * slopes[i] * d) / (slopes[i] + d),
+          ),
+        slopes.at(-1),
+      ];
+      for (let i = 0; i < slopes.length; i++) {
+        const d = slopes[i];
+        if (d === 0) tangents[i] = tangents[i + 1] = 0;
+        else {
+          const norm = Math.hypot(tangents[i] / d, tangents[i + 1] / d);
+          if (norm > 3) {
+            tangents[i] *= 3 / norm;
+            tangents[i + 1] *= 3 / norm;
+          }
+        }
+      }
+      for (let i = 0; i < p.length - 1; i++) {
+        const a = p[i],
+          b = p[i + 1],
+          dx = (b.x - a.x) / 3;
+        parts.push(
+          `C${f(a.x + dx)},${f(a.y + tangents[i] * dx)} ${f(b.x - dx)},${f(b.y - tangents[i + 1] * dx)} ${f(b.x)},${f(b.y)}`,
+        );
+      }
+    }
+    segment = [];
+  };
+  for (const point of points) {
+    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+      flush();
+      continue;
+    }
+    if (segment.length && point.x <= segment.at(-1).x) flush();
+    segment.push(point);
+  }
+  flush();
+  return parts.join(" ");
 }
 
 export function heatingIntervals(samples, start, end) {
