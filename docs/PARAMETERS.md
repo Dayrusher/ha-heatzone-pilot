@@ -18,7 +18,7 @@ Domain temperatures are Celsius. The HA reading adapter converts Fahrenheit and 
 | Fallback offset | 0 °C | −10 to +10 °C; zero adds no fallback correction |
 | References | None | Up to 20 temperature entities; at least one in reference mode |
 | Minimum open time | 60 min | 0–1440 min; normal regulation transitions |
-| Minimum closed time | 30 min | 0–1440 min; normal regulation transitions |
+| Minimum closed time | 30 min | 0–1440 min; normal regulation transitions; manual OFF → ON releases the current closed period once |
 | Switch-on difference | 0.3 °C | 0.05–5 °C below target |
 | Switch-off difference | 0.2 °C | 0.05–5 °C above target |
 | Smoothing time | 10 min | 0–60 min; zero disables smoothing |

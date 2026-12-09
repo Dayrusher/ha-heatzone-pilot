@@ -1,6 +1,6 @@
 """Real Core/HTTP/WS/ConfigFlow/entity lifecycle test with no real device I/O.
 
-Run in a separate Python >=3.14.2 process with HA Core 2026.11.3 and its
+Run in a separate Python >=3.14.2 process with HA Core 2026.11.3 or 2026.12.1 and its
 matching frontend installed. On Windows an unrelated Bluetooth import type is
 replaced. Shelly is explicitly marked loaded without starting discovery; this
 test exercises OUR simulation integration, not the real Shelly device stack.
@@ -15,6 +15,7 @@ import logging
 import sys
 import types
 from datetime import datetime, timedelta, timezone
+from importlib.metadata import version
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 from zipfile import ZipFile
@@ -149,6 +150,8 @@ async def scenario(args):
     report = {
         "kind": "real_core_loopback_system_test",
         "platform": sys.platform,
+        "ha_core": version("homeassistant"),
+        "ha_frontend": version("home-assistant-frontend"),
         "phase": args.phase,
         "external_shelly_stack": "not started; no discovery",
         "checks": [],
@@ -405,6 +408,34 @@ async def scenario(args):
                     state = await admin.command("get")
                     assert state["zones"][0]["state"]["target"] == 23
                     assert not state["zones"][0]["state"]["enabled"]
+                    state = await admin.command(
+                        "save_zone", {**state["zones"][0]["config"], "min_off": 1800}, state["revision"]
+                    )
+                    async with session.post(
+                        base + "/api/services/climate/set_hvac_mode",
+                        json={"entity_id": climate_entity, "hvac_mode": "heat"},
+                        headers=headers,
+                    ) as response:
+                        assert response.status == 200, await response.text()
+                    await wait_for(
+                        hass,
+                        lambda: hass.states.get(climate_entity).attributes.get("hvac_action") == "heating",
+                        "native manual HEAT immediately bypasses the 30-minute closed dwell",
+                    )
+                    state = await admin.command("get")
+                    assert state["zones"][0]["state"]["blocked_seconds"] == 0
+                    assert not state["zones"][0]["state"]["manual_reopen_pending"]
+                    async with session.post(
+                        base + "/api/services/climate/set_hvac_mode",
+                        json={"entity_id": climate_entity, "hvac_mode": "off"},
+                        headers=headers,
+                    ) as response:
+                        assert response.status == 200, await response.text()
+                    await wait_for(
+                        hass,
+                        lambda: hass.states.get(climate_entity).state == "off",
+                        "native OFF restored for restart test",
+                    )
                     report["climate_entity"] = climate_entity
                 else:
                     assert len(state["zones"]) == 1

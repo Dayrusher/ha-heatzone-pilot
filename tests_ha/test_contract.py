@@ -1,6 +1,6 @@
 """Isolated adapter tests against real HA classes; no HA server or devices.
 
-Run separately with Python >=3.14.2 and homeassistant==2026.11.3 installed.
+Run separately with Python >=3.14.2 and HA Core 2026.11.3 or 2026.12.1 installed.
 Registries / unrelated external integrations are mocked at the I/O boundary.
 These tests do not constitute a full HA installation or hardware acceptance.
 On Windows, the Bluetooth type imported by HA's unrelated OAuth helper is a
@@ -43,6 +43,26 @@ transport_module = importlib.import_module("custom_components.heatzone_pilot.nat
 
 
 class HaContractTests(unittest.IsolatedAsyncioTestCase):
+    async def test_native_climate_off_heat_releases_only_manual_closed_dwell(self):
+        entry = SimpleNamespace(data={"mode": "simulation"}, entry_id="hzp-manual-reopen")
+        manager = manager_module.HeatZoneManager(self.hass, entry)
+        engine = manager.engine
+        engine.put_zone(
+            {"id": "a", "name": "A", "source_kind": "sensor", "smoothing": 0, "min_on": 0, "min_off": 1800}
+        )
+        engine.simulated_input("a", {"wall": 19})
+        engine.tick(0)
+        entity = climate_module.ZoneClimate(manager, "a")
+        try:
+            await entity.async_set_hvac_mode("off")
+            self.assertFalse(engine.controllers["a"].state.opened)
+            await entity.async_set_hvac_mode("heat")
+            self.assertTrue(engine.controllers["a"].state.opened)
+            self.assertEqual(engine.controllers["a"].state.blocked_seconds, 0)
+            self.assertFalse(engine.controllers["a"].state.manual_reopen_pending)
+        finally:
+            await manager.async_stop()
+
     async def test_history_resolves_renamed_valve_binary_entity_without_numeric_unit(self):
         entry = SimpleNamespace(data={"mode": "simulation"}, entry_id="hzp-history-valve")
         manager = manager_module.HeatZoneManager(self.hass, entry)

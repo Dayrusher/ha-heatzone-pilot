@@ -387,6 +387,7 @@ class SimController {
       target: 21,
       enabled: true,
       opened: false,
+      manual_reopen_pending: false,
       relay: config.polarity !== "NC",
       last_transition: null,
       lease_deadline: null,
@@ -433,8 +434,16 @@ class SimController {
       if (opened) s.cycles++;
     }
     s.opened = opened;
+    if (opened) s.manual_reopen_pending = false;
     s.relay = this.config.polarity === "NC" ? opened : !opened;
     if (!opened) s.lease_deadline = s.last_renewed = null;
+  }
+  setEnabled(value) {
+    const enabled = simBool(value, "enabled");
+    if (!enabled) this.state.manual_reopen_pending = false;
+    else if (!this.state.enabled)
+      this.state.manual_reopen_pending = this.state.opened !== true;
+    this.state.enabled = enabled;
   }
   evaluate(now, input, summer, paused, ventilationHold = false) {
     const c = this.config,
@@ -459,6 +468,7 @@ class SimController {
       s.filter_source = "none";
     };
     if (paused) {
+      s.manual_reopen_pending = false;
       resetFilter();
       s.reason =
         expired || s.reason === "lease_expired"
@@ -468,6 +478,7 @@ class SimController {
     }
     s.temperature = simTemperature(c, input);
     if (summer || !s.enabled || ventilationHold) {
+      s.manual_reopen_pending = false;
       resetFilter();
       this.switch(false, now);
       s.reason = summer ? "summer" : !s.enabled ? "disabled" : "ventilation";
@@ -500,7 +511,8 @@ class SimController {
     if (desired !== s.opened && s.last_transition !== null) {
       const remaining = Math.max(
         0,
-        (s.opened ? c.min_on : c.min_off) - (now - s.last_transition),
+        (s.opened ? c.min_on : s.manual_reopen_pending ? 0 : c.min_off) -
+          (now - s.last_transition),
       );
       if (remaining) {
         s.blocked_seconds = remaining;
@@ -519,7 +531,7 @@ class SimController {
   }
 }
 export class BrowserSimulator {
-  constructor(version = "0.4.0b3") {
+  constructor(version = "0.4.0b4") {
     this.version = version;
     this.zones = new Map();
     this.summer = false;
@@ -930,7 +942,7 @@ export class BrowserSimulator {
       case "enable": {
         const z = this.zone(payload.zone_id);
         if (this.paused) simFail("controller_paused");
-        z.controller.state.enabled = simBool(payload.value, "enabled");
+        z.controller.setEnabled(payload.value);
         this.event(
           payload.zone_id,
           payload.value ? "zone_enabled" : "zone_disabled",

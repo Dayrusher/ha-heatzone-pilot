@@ -89,7 +89,7 @@ The Python tools in the source archive are for developers only.
 For manual HA installation, copy only custom_components/heatzone_pilot into
 your HA configuration directory. Restart HA and add the integration.
 Choose Simulation for the first test. Full instructions are in README.md
-and docs/ENDKUNDENTEST.md. Tested adapter target: HA Core 2026.11.3.
+and docs/ENDKUNDENTEST.md. Tested adapter targets: HA Core 2026.11.3 and 2026.12.1.
 HACS installation and updates are described in the README.
 
 Modes: simulation, read-only monitoring, and explicitly selected active control.

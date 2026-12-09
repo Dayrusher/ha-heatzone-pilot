@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0b4 — 2026-12-09
+
+- Release the current minimum closed time once after manual zone OFF → ON, in both the panel and native climate services. Apply normal heat demand, feedback and retry checks; retain minimum open time and subsequent automatic closed dwell.
+- Cover NC/NO, failed commands, repeated ON, other holds, restart without replay, native services and browser/Python parity.
+- Run HA adapter and installed-Core startup/restart checks against both 2026.11.3 and 2026.12.1, with matching frontends and versioned system reports. Keep the minimum supported version at 2026.11.3.
+
 ## 0.4.0b3 — 2026-12-03
 
 - Merge Overview and Zones into one Overview with all zone controls and management actions; retain closure and confirmation checks for removal.

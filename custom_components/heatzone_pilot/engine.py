@@ -288,7 +288,7 @@ class Engine:
             raise ValidationError("hardware_writes_locked")
         if self.paused:
             raise ValidationError("controller_paused")
-        self.controllers[zone_id].state.enabled = boolean(value, "enabled")
+        self.controllers[zone_id].set_enabled(value)
         self.event(zone_id, "zone_enabled" if value else "zone_disabled")
 
     def set_ventilation(self, zone_id, settings):

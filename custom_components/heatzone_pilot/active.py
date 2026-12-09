@@ -38,6 +38,8 @@ class ActiveRunner:
             ):
                 engine.event(zid, "lease_expired")
             state.opened, state.relay = observed.opened, observed.relay
+            if observed.opened:
+                state.manual_reopen_pending = False
             remaining = (
                 observed.remaining
                 if observed.remaining is not None and observed.remaining <= config.lease_seconds + 2

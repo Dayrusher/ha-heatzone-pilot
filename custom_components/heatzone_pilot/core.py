@@ -230,6 +230,7 @@ def relay_for_open(polarity: str, opened: bool) -> bool:
 class ZoneState:
     target: float = 21
     enabled: bool = True
+    manual_reopen_pending: bool = False
     opened: bool | None = False
     relay: bool | None = False
     last_transition: float | None = None
@@ -271,6 +272,16 @@ class Controller:
         self.state.target = self.normalize_target(value)
         return self.state.target
 
+    def set_enabled(self, value: bool) -> None:
+        value = boolean(value, "enabled")
+        if not value:
+            self.state.manual_reopen_pending = False
+        elif not self.state.enabled:
+            # Only an explicit OFF -> ON edge releases the current closed dwell.
+            # Keep transition timestamps intact for statistics and minimum-on.
+            self.state.manual_reopen_pending = self.state.opened is not True
+        self.state.enabled = value
+
     def _switch(self, opened: bool, now: float) -> None:
         s = self.state
         if s.opened != opened:
@@ -278,6 +289,8 @@ class Controller:
             if opened:
                 s.cycles += 1
         s.opened = opened
+        if opened:
+            s.manual_reopen_pending = False
         s.relay = relay_for_open(self.config.polarity, opened)
         if not opened:
             s.lease_deadline = None
@@ -309,12 +322,14 @@ class Controller:
             self._switch(False, s.lease_deadline)
             s.reason = "lease_expired"
         if not running:
+            s.manual_reopen_pending = False
             s.filtered = None
             s.filter_source = "none"
             s.reason = "lease_expired" if expired or s.reason == "lease_expired" else "controller_paused"
             return s
         s.temperature = choose_temperature(c, wall, references)
         if summer or not s.enabled or ventilation_hold:
+            s.manual_reopen_pending = False
             s.filtered = None
             s.filter_source = "none"
             self._switch(False, now)
@@ -343,7 +358,7 @@ class Controller:
         elif s.filtered >= s.target + c.hot_tolerance:
             desired = False
         if desired != s.opened and s.last_transition is not None:
-            required = c.min_on if s.opened else c.min_off
+            required = c.min_on if s.opened else 0 if s.manual_reopen_pending else c.min_off
             remaining = max(0, required - (now - s.last_transition))
             if remaining:
                 s.blocked_seconds = remaining

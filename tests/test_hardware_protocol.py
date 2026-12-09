@@ -181,6 +181,54 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ActiveTests(unittest.IsolatedAsyncioTestCase):
+    async def test_manual_reopen_uses_confirmed_output_and_keeps_normal_minimum_off_afterwards(self):
+        for polarity in ("NC", "NO"):
+            fake, engine, runner, _ = self.make(
+                DeviceEmulator(polarity=polarity), polarity=polarity, min_on=0, min_off=1800
+            )
+            await runner.cycle(0)
+            engine.set_enabled("a", False)
+            fake.advance(30)
+            await runner.cycle(30)
+            self.assertFalse(engine.controllers["a"].state.opened)
+            engine.set_enabled("a", True)
+            fake.advance(1)
+            await runner.cycle(31)
+            self.assertTrue(engine.controllers["a"].state.opened)
+            self.assertEqual(engine.executions["a"]["status"], "confirmed")
+            self.assertFalse(engine.controllers["a"].state.manual_reopen_pending)
+            fake.raw = 25
+            fake.advance(1)
+            await runner.cycle(32)
+            fake.raw = 19
+            fake.advance(1)
+            await runner.cycle(33)
+            self.assertFalse(engine.controllers["a"].state.opened)
+            self.assertEqual(engine.controllers["a"].state.reason, "minimum_off")
+
+    async def test_failed_manual_reopen_retains_request_without_bypassing_retry_backoff(self):
+        fake, engine, runner, _ = self.make(min_on=0, min_off=1800)
+        await runner.cycle(0)
+        engine.set_enabled("a", False)
+        fake.advance(30)
+        await runner.cycle(30)
+        fake.discard_timer = True
+        engine.set_enabled("a", True)
+        fake.advance(1)
+        await runner.cycle(31)
+        self.assertFalse(engine.controllers["a"].state.opened)
+        self.assertTrue(engine.controllers["a"].state.manual_reopen_pending)
+        self.assertEqual(engine.executions["a"]["status"], "error")
+        fake.discard_timer = False
+        fake.advance(1)
+        await runner.cycle(32)
+        self.assertFalse(engine.controllers["a"].state.opened)
+        retry_at = runner.faults["a"]["retry_at"]
+        fake.advance(retry_at - 32)
+        await runner.cycle(retry_at)
+        self.assertTrue(engine.controllers["a"].state.opened)
+        self.assertFalse(engine.controllers["a"].state.manual_reopen_pending)
+
     def make(self, fake=None, **values):
         fake = fake or DeviceEmulator()
         engine = Engine(simulation=False, control=True)

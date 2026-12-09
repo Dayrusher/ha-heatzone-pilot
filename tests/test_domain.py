@@ -132,6 +132,68 @@ class TemperatureTests(unittest.TestCase):
 
 
 class RegulationTests(unittest.TestCase):
+    def test_manual_off_on_reopens_immediately_for_nc_no_and_keeps_minimum_on(self):
+        for polarity in ("NC", "NO"):
+            with self.subTest(polarity=polarity):
+                c = Controller(zone(polarity=polarity, min_on=600, min_off=1800))
+                c.evaluate(0, Reading(19), [])
+                c.set_enabled(False)
+                c.evaluate(10, Reading(19), [])
+                self.assertFalse(c.state.opened)
+                c.set_enabled(True)
+                s = c.evaluate(11, Reading(19), [])
+                self.assertTrue(s.opened)
+                self.assertEqual(s.relay, polarity == "NC")
+                self.assertEqual((s.last_transition, s.blocked_seconds), (11, 0))
+                self.assertFalse(s.manual_reopen_pending)
+                self.assertTrue(c.evaluate(12, Reading(25), []).opened)
+                self.assertEqual(c.state.blocked_seconds, 599)
+
+    def test_manual_reopen_is_one_shot_and_repeated_on_does_not_skip_automatic_dwell(self):
+        c = Controller(zone(min_on=0, min_off=1800))
+        c.evaluate(0, Reading(19), [])
+        c.set_enabled(False)
+        c.evaluate(10, Reading(19), [])
+        c.set_enabled(True)
+        c.evaluate(11, Reading(19), [])
+        c.evaluate(12, Reading(25), [])
+        c.set_enabled(True)
+        self.assertFalse(c.evaluate(13, Reading(19), []).opened)
+        self.assertEqual(c.state.blocked_seconds, 1799)
+
+    def test_manual_reopen_needs_heat_and_valid_temperature_and_actuator(self):
+        c = Controller(zone(min_on=0, min_off=1800))
+        c.evaluate(0, Reading(19), [])
+        c.set_enabled(False)
+        c.evaluate(10, Reading(19), [])
+        c.set_enabled(True)
+        self.assertFalse(c.evaluate(11, Reading(25), []).opened)
+        self.assertFalse(c.evaluate(12, Reading(None), []).opened)
+        self.assertFalse(c.evaluate(13, Reading(19), [], actuator_available=False).opened)
+        self.assertTrue(c.evaluate(14, Reading(19), []).opened)
+
+    def test_other_holds_cancel_manual_reopen_and_keep_their_closed_dwell(self):
+        for hold in ({"summer": True}, {"ventilation_hold": True}, {"running": False}):
+            with self.subTest(hold=hold):
+                c = Controller(zone(min_on=0, min_off=1800))
+                c.evaluate(0, Reading(19), [])
+                c.set_enabled(False)
+                c.evaluate(10, Reading(19), [])
+                c.set_enabled(True)
+                self.assertFalse(c.evaluate(11, Reading(19), [], **hold).opened)
+                self.assertFalse(c.state.manual_reopen_pending)
+                self.assertFalse(c.evaluate(12, Reading(19), []).opened)
+                self.assertEqual(c.state.reason, "minimum_off")
+
+    def test_toggle_without_a_closed_period_does_not_release_a_later_automatic_dwell(self):
+        c = Controller(zone(min_on=0, min_off=1800))
+        c.evaluate(0, Reading(19), [])
+        c.set_enabled(False)
+        c.set_enabled(True)
+        c.evaluate(10, Reading(25), [])
+        self.assertFalse(c.evaluate(11, Reading(19), []).opened)
+        self.assertEqual(c.state.reason, "minimum_off")
+
     def test_heating_and_hysteresis(self):
         c = Controller(zone())
         self.assertTrue(c.evaluate(0, Reading(20), []).opened)
@@ -371,6 +433,18 @@ class NotificationTests(unittest.TestCase):
 
 
 class EngineTests(unittest.TestCase):
+    def test_manual_reopen_is_not_replayed_from_saved_preferences(self):
+        e = Engine(simulation=True)
+        e.put_zone({"id": "a", "name": "A"})
+        e.set_enabled("a", False)
+        e.tick(1)
+        e.set_enabled("a", True)
+        self.assertTrue(e.controllers["a"].state.manual_reopen_pending)
+        exported = e.export()
+        e.restore(exported)
+        self.assertTrue(e.controllers["a"].state.enabled)
+        self.assertFalse(e.controllers["a"].state.manual_reopen_pending)
+
     def test_history_does_not_confirm_valve_state_while_actuator_is_unavailable(self):
         e = Engine(simulation=True)
         e.put_zone({"id": "a", "name": "A", "smoothing": 0, "min_off": 0})

@@ -217,6 +217,41 @@ def fixtures():
             ("advance", {"seconds": 300}),
         ],
     )
+    for polarity in ("NC", "NO"):
+        run(
+            f"manual reopen {polarity}",
+            [
+                (
+                    "save_zone",
+                    {
+                        "id": "a",
+                        "name": "Manual",
+                        "source_kind": "sensor",
+                        "polarity": polarity,
+                        "smoothing": 0,
+                        "min_on": 0,
+                        "min_off": 1800,
+                    },
+                ),
+                ("simulation_input", {"zone_id": "a", "values": {"wall": 19}}),
+                ("advance", {"seconds": 60}),
+                ("enable", {"zone_id": "a", "value": False}),
+                ("advance", {"seconds": 1}),
+                ("enable", {"zone_id": "a", "value": True}),
+                ("advance", {"seconds": 1}),
+                ("simulation_input", {"zone_id": "a", "values": {"wall": 25}}),
+                ("advance", {"seconds": 1}),
+                ("simulation_input", {"zone_id": "a", "values": {"wall": 19}}),
+                ("enable", {"zone_id": "a", "value": True}),
+                ("enable", {"zone_id": "a", "value": False}),
+                ("enable", {"zone_id": "a", "value": True}),
+                ("summer", {"value": True}),
+                ("enable", {"zone_id": "a", "value": False}),
+                ("enable", {"zone_id": "a", "value": True}),
+                ("summer", {"value": False}),
+                ("advance", {"seconds": 1800}),
+            ],
+        )
     return cases
 
 

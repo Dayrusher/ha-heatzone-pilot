@@ -32,7 +32,7 @@ HACS installs program files. It does not configure zones, replace the Shelly int
 
 ## Automated checks
 
-- **Software quality:** domain/device emulation, frontend, browser differential tests, HA adapter contracts, and two isolated real-Core scenarios.
+- **Software quality:** domain/device emulation, frontend, browser differential tests, HA adapter contracts, and isolated real-Core startup/restart scenarios. HA checks run against both Core 2026.11.3 and 2026.12.1 with matching frontends.
 - **HACS and Hassfest:** upstream HACS validation and HA metadata checks on GitHub.
 - **Release:** waits for both workflows, validates repository/version/tag, builds ZIPs and the browser demo, and publishes the release.
 

@@ -1,20 +1,26 @@
-# Test report — HeatZone Pilot 0.4.0b3
+# Test report — HeatZone Pilot 0.4.0b4
 
-Status: 3 December 2026. Generic source and airing checks used emulated devices, the offline browser, and isolated Core only; personal HA was not installed, configured or updated. The active protocol path is implemented and tested with independent device emulation. Authorized short Gen4 timer/reboot and ST1820 KVS tests took place on 30 November; settings were restored afterward. The 1 December offset-delay investigation was read only. The 0.3.0b7 card/timing checks used only the local virtual browser demo; personal HA and devices were not changed. On 2 December, the user accepted the 24-hour and ST1820 offset/display items; authorized real HA and 1PM Gen3 software restarts recovered successfully without a thermal actuator. See the hardware plan for limits and observations.
+Status: 9 December 2026. This release was developed and tested in isolated software environments. The user separately reported normal operation after personally upgrading HA to 2026.12.1; that report is initial field feedback, not a complete hardware retest. Generic source and airing checks used emulated devices, the offline browser, and isolated Core only; personal HA was not installed, configured or updated. The active protocol path is implemented and tested with independent device emulation. Authorized short Gen4 timer/reboot and ST1820 KVS tests took place on 30 November; settings were restored afterward. The 1 December offset-delay investigation was read only. The 0.3.0b7 card/timing checks used only the local virtual browser demo; personal HA and devices were not changed. On 2 December, the user accepted the 24-hour and ST1820 offset/display items; authorized real HA and 1PM Gen3 software restarts recovered successfully without a thermal actuator. See the hardware plan for limits and observations.
 
 ## Automated results
 
 | Check | Environment | Result |
 | --- | --- | --- |
-| Domain logic, failures/boundaries, simulator, protocol, packaging | Python 3.12.16, unittest | 155 passed |
-| Isolated HA adapter contracts | Python 3.14.2, HA Core 2026.11.3 | 57 passed |
+| Domain logic, failures/boundaries, simulator, protocol, packaging | Python 3.12.16, unittest | 163 passed |
+| Isolated HA adapter contracts | Python 3.14.2, HA Core 2026.11.3 and 2026.12.1 | 58 passed on each version |
 | Frontend, history, browser simulator | Node, node:test | 48 passed |
-| Installed ZIP, real HTTP/WebSocket/Recorder/entity lifecycle | Isolated HA Core 2026.11.3 and frontend 20261028.8, loopback | Initial startup and separate-process restart passed |
+| Installed ZIP, real HTTP/WebSocket/Recorder/entity lifecycle | Isolated Core 2026.11.3 / frontend 20261028.8 and Core 2026.12.1 / frontend 20261125.5, loopback | Initial startup and separate-process restart passed on each version |
 | Python lint/format | Ruff 0.17.6 | Passed |
 | JavaScript/CSS format | Prettier 3.7.4 | Passed |
 | Python syntax | compileall | Passed |
 
-Total: **260 individual tests plus two Core system scenarios**. The production manager uses the same ActiveRunner/ShellyProtocol exercised by emulated-device tests. Published commit results, including HACS and Hassfest, are available in [GitHub Actions](https://github.com/Dayrusher/ha-heatzone-pilot/actions).
+Total: **269 distinct tests plus four Core system scenarios; the 58 HA adapter tests run on both Core versions**. The production manager uses the same ActiveRunner/ShellyProtocol exercised by emulated-device tests. Published commit results, including HACS and Hassfest, are available in [GitHub Actions](https://github.com/Dayrusher/ha-heatzone-pilot/actions).
+
+## Manual OFF/ON and HA 2026.12.1 in 0.4.0b4
+
+Six additional domain tests cover NC/NO manual reopening, the next automatic closed period, repeated ON, missing temperatures/actuators, summer/airing/controller holds, no observed closure, and restart without replay. Two protocol tests cover confirmed output and failed commands with retained intent and unchanged retry backoff. One HA adapter test invokes the native climate OFF/HEAT methods. Two additional differential traces compare the browser and Python behavior.
+
+The installed-ZIP scenario exercises native climate OFF/HEAT via real HTTP with a 30-minute minimum closed time, confirms immediate heating and zero blocked time, and restores OFF before the separate-process restart. CI runs both adapter and installed-Core checks for 2026.11.3 and 2026.12.1 with their matching frontend packages. These are isolated software tests; no personal installation or physical relay was changed.
 
 ## Larger chart, soft lines and zoom in 0.4.0b3
 
@@ -46,7 +52,7 @@ The standalone browser was also operated through its visible UI: a virtual NC zo
 
 ## Device protocol coverage
 
-41 Python tests cover protocol and active execution. Independent emulation implements relay states, timers, device time, delayed temperature/setpoint reports, configuration, and KVS without importing HA or the controller.
+43 Python tests cover protocol and active execution. Independent emulation implements relay states, timers, device time, delayed temperature/setpoint reports, configuration, and KVS without importing HA or the controller.
 
 - NC/NO output polarity, local expiry, same-state renewal without additional transitions, closing/cancellation, missing timers, malformed status, missing time, unconfirmed configuration, and failed commands without optimistic leases/counters.
 - Summer/OFF overriding normal minimum times; loss of valid temperatures stopping renewal; valid ST1820 reference fallback remaining informational; independent zones despite failures.
@@ -60,11 +66,11 @@ Version 0.3.0b6 added four protocol tests for rapid −5 → +5 → 0 manual edi
 
 ## HA adapter contracts
 
-The 57 adapter tests use real Core classes for configuration flow, entities, storage, and WebSockets. External I/O/registries are isolated at their boundaries. Coverage includes admin requirements, stale revision rejection, validation, lifecycle/startup failure cleanup, asset registration, passive write locks, real Store round trips, no restored open output/deadline, and cleanup of tasks queued during an in-flight shutdown.
+The 58 adapter tests use real Core classes for configuration flow, entities, storage, and WebSockets. External I/O/registries are isolated at their boundaries. Coverage includes admin requirements, stale revision rejection, validation, lifecycle/startup failure cleanup, asset registration, passive write locks, real Store round trips, no restored open output/deadline, and cleanup of tasks queued during an in-flight shutdown.
 
 They also check empty active setup without device calls, reuse of the official Shelly connection, rejection of foreign RPC/keys/unavailable entities, generic HA switches with delayed state feedback, local-timeout disclosure, correct Shelly channel binding, and command recovery. Setpoint tests include real HA timer scheduling without waiting for the normal 30-second tick.
 
-These are not a running HA server or real Shelly connection. On Windows, one unrelated Bluetooth type required by an HA OAuth helper import is substituted; the integration does not use Bluetooth. The native connection bridge targets Core 2026.11.3 internals.
+These are not a running HA server or real Shelly connection. On Windows, one unrelated Bluetooth type required by an HA OAuth helper import is substituted; the integration does not use Bluetooth. The native connection bridge is checked against Core 2026.11.3 and 2026.12.1 internals.
 
 ## Isolated real-Core scenarios
 
@@ -73,15 +79,15 @@ These are not a running HA server or real Shelly connection. On Windows, one unr
 1. Initial process: real HTTP config flow and empty setup; zone/native entity creation; climate setpoint/OFF; new binary/numeric entities and translations; real SQLite Recorder returning compressed authenticated WebSocket history; stale editor and non-admin rejection; packaged panel serving.
 2. Fresh restart process: automatic stored entry reload; target/OFF preserved without an old lease/output; device rename; actual HTTP entry reload without duplicate entities; zone and native entity deletion.
 
-Both stop Core, cancel listeners/timers, reject later commands, and fail on unexpected background errors. Deliberate authorization-denial logs are narrowly expected. The Shelly stack, Bluetooth, and external discovery are not started; this tests simulation with real Core subsystems, not a complete native Shelly stack. GitHub also runs the scenarios on Linux. The Windows launcher is not a production support claim.
+Each scenario is run on both tested Core versions, and reports include Core/frontend versions. Both phases stop Core, cancel listeners/timers, reject later commands, and fail on unexpected background errors. Deliberate authorization-denial logs are narrowly expected. The Shelly stack, Bluetooth, and external discovery are not started; this tests simulation with real Core subsystems, not a complete native Shelly stack. GitHub also runs the scenarios on Linux. The Windows launcher is not a production support claim.
 
 ## Long-run simulation, frontend, and coverage
 
 `python tools/run_scenarios.py --output scenarios.json` processes seven zones over seven virtual days in minute steps: 70,567 zone evaluations covering NC/NO, reference/ST1820 modes, stale data, outages, a 30-hour controller pause, summer mode, disabled zones, and restart. Checked invariants passed. This is not a seven-day hardware run or validated thermal building model.
 
-Coverage 7.18.0 measured **94% statement coverage over 1204 statements** across `core.py`, `engine.py`, `notifications.py`, `synchronization.py`, `hardware.py`, `active.py`, `statistics.py`, and `ventilation.py`. HA adapters and frontend are excluded from that percentage.
+Coverage 7.18.0 measured **94% statement coverage over 1218 statements** across `core.py`, `engine.py`, `notifications.py`, `synchronization.py`, `hardware.py`, `active.py`, `statistics.py`, and `ventilation.py`. HA adapters and frontend are excluded from that percentage.
 
-Frontend tests cover English/German text, active/passive permissions, HTML escaping, missing values, periods/calendar boundaries, gaps/unit conversion, reduction, hover/touch/keyboard tooltips, and rejecting stale history responses. Ten browser differential traces compare 369 command checkpoints with Python. The standalone file is tested with a DOM stand-in and no network/module loader. The user completed its interactive test and accepted the six-pixel heating indicator. A local browser check additionally confirmed the history period selector and tooltip; a full mobile visual audit is not claimed.
+Frontend tests cover English/German text, active/passive permissions, HTML escaping, missing values, periods/calendar boundaries, gaps/unit conversion, reduction, hover/touch/keyboard tooltips, and rejecting stale history responses. Twelve browser differential traces compare 405 command checkpoints with Python. The standalone file is tested with a DOM stand-in and no network/module loader. The user completed its interactive test and accepted the six-pixel heating indicator. A local browser check additionally confirmed the history period selector and tooltip; a full mobile visual audit is not claimed.
 
 ## Physical evidence and remaining limits
 

@@ -2,7 +2,7 @@
 
 HA has no public service for an atomic state + toggle_after command. Therefore
 this small compatibility boundary uses ShellyEntryData.rpc.device.call_rpc from
-HA Core 2026.11.3. No private hosts, credentials or additional sessions exist.
+HA Core 2026.11.3 and 2026.12.1. No private hosts, credentials or additional sessions exist.
 """
 
 import asyncio
