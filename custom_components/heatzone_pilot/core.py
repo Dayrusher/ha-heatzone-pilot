@@ -12,6 +12,9 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 from uuid import uuid4
 
+EXERCISE_INTERVAL = 14 * 86400
+EXERCISE_DURATION = 300
+
 
 class ValidationError(ValueError):
     """Configuration or user input is invalid."""
@@ -50,6 +53,12 @@ class ZoneConfig:
     source_kind: str = "st1820"
     temperature_sensor: str = ""
     humidity_sensor: str = ""
+    contacts: tuple[str, ...] = ()
+    contact_pause: bool = False
+    valve_protection: bool = False
+    contact_delay: float = 600
+    frost: bool = False
+    frost_target: float = 8
     source_max_age: float = 10800
     sync_target: bool = True
     ventilation: dict = field(default_factory=dict)
@@ -114,6 +123,21 @@ class ZoneConfig:
         from .ventilation import VentilationConfig
 
         raw["ventilation"] = asdict(VentilationConfig.parse(raw["ventilation"]))
+        contacts = raw["contacts"]
+        if (
+            not isinstance(contacts, (list, tuple))
+            or len(contacts) > 20
+            or any(
+                not isinstance(x, str) or not re.fullmatch(r"binary_sensor\.[a-z0-9_]+", x) for x in contacts
+            )
+            or len(set(contacts)) != len(contacts)
+        ):
+            raise ValidationError("contacts")
+        raw["contacts"] = tuple(contacts)
+        for key in ("contact_pause", "frost", "valve_protection"):
+            raw[key] = boolean(raw[key], key)
+        raw["contact_delay"] = finite(raw["contact_delay"], 0, 86400, "contact_delay")
+        raw["frost_target"] = finite(raw["frost_target"], 5, 15, "frost_target")
         refs = raw["references"]
         if not isinstance(refs, (list, tuple)) or len(refs) > 20:
             raise ValidationError("references")
@@ -241,6 +265,7 @@ class ZoneState:
     last_evaluated: float | None = None
     temperature: Temperature = field(default_factory=lambda: Temperature(None, "none"))
     reason: str = "initializing"
+    exercise_until: float | None = None
     blocked_seconds: float = 0
     heating_seconds: float = 0
     cycles: int = 0
@@ -307,6 +332,10 @@ class Controller:
         actuator_available: bool = True,
         local_timeout: bool = True,
         ventilation_hold: bool = False,
+        window_hold: bool = False,
+        effective_target: float | None = None,
+        exercise_due: bool = False,
+        exercise_allowed: bool = False,
     ) -> ZoneState:
         s, c = self.state, self.config
         if not local_timeout:
@@ -328,12 +357,61 @@ class Controller:
             s.reason = "lease_expired" if expired or s.reason == "lease_expired" else "controller_paused"
             return s
         s.temperature = choose_temperature(c, wall, references)
-        if summer or not s.enabled or ventilation_hold:
+        # A maintenance opening has no heat demand. Evaluate real demand
+        # first so an existing opening can become a regular heating cycle.
+        hold = not s.enabled or ventilation_hold or window_hold
+        valid = actuator_available and s.temperature.value is not None
+        setpoint = s.target if effective_target is None else effective_target
+        if not summer and not hold and valid:
+            value = s.temperature.value
+            if s.filtered is None or s.filter_source != s.temperature.source or not c.smoothing:
+                s.filtered = value
+            elif elapsed:
+                s.filtered += (1 - math.exp(-elapsed / c.smoothing)) * (value - s.filtered)
+            s.filter_source = s.temperature.source
+        else:
+            s.filtered, s.filter_source = None, "none"
+        demand = s.filtered is not None and s.filtered <= setpoint - c.cold_tolerance
+        exercising = s.exercise_until is not None
+        eligible = not hold and valid and c.valve_protection and exercise_allowed and not demand
+        if eligible and (
+            (exercising and s.opened and now < s.exercise_until)
+            or (not exercising and exercise_due and s.opened is False)
+        ):
+            if not exercising:
+                s.manual_reopen_pending = False
+                s.exercise_until = now + EXERCISE_DURATION
+                self._switch(True, now)
+                if local_timeout:
+                    s.last_renewed, s.lease_deadline = now, s.exercise_until
+            s.reason = "valve_exercise"
+            return s
+        if exercising:
+            s.exercise_until = None
+            if not demand:
+                self._switch(False, now)
+                if not summer and not hold and valid:
+                    s.reason = "exercise_ended"
+                    return s
+            else:
+                # Promote the short device timer without a closing pulse.
+                s.last_renewed = None
+                if s.opened:
+                    s.last_transition = now
+        if summer or not s.enabled or ventilation_hold or window_hold:
             s.manual_reopen_pending = False
             s.filtered = None
             s.filter_source = "none"
             self._switch(False, now)
-            s.reason = "summer" if summer else "disabled" if not s.enabled else "ventilation"
+            s.reason = (
+                "summer"
+                if summer
+                else "disabled"
+                if not s.enabled
+                else "window_open"
+                if window_hold
+                else "ventilation"
+            )
             return s
         if s.temperature.value is None:
             # No lease renewal. Preserve the last command until its local expiry.
@@ -346,16 +424,10 @@ class Controller:
             s.filter_source = "none"
             s.reason = "lease_expired" if expired or s.reason == "lease_expired" else "actuator_unavailable"
             return s
-        value = s.temperature.value
-        if s.filtered is None or s.filter_source != s.temperature.source or not c.smoothing:
-            s.filtered = value
-        elif elapsed:
-            s.filtered += (1 - math.exp(-elapsed / c.smoothing)) * (value - s.filtered)
-        s.filter_source = s.temperature.source
         desired = s.opened
-        if s.filtered <= s.target - c.cold_tolerance:
+        if s.filtered <= setpoint - c.cold_tolerance:
             desired = True
-        elif s.filtered >= s.target + c.hot_tolerance:
+        elif s.filtered >= setpoint + c.hot_tolerance:
             desired = False
         if desired != s.opened and s.last_transition is not None:
             required = c.min_on if s.opened else 0 if s.manual_reopen_pending else c.min_off

@@ -109,7 +109,8 @@ test("one Overview retains zone management and legacy navigation without bypassi
   );
   assert.doesNotMatch(view.shadowRoot.innerHTML, /data-action="page:zones"/);
   for (const action of [
-    "target:a",
+    "up:a",
+    "down:a",
     "edit:a",
     "live:a",
     "ventilation:a",
@@ -423,7 +424,8 @@ test("active control exposes setpoints while passive monitoring disables them", 
   for (const mode of ["simulation", "monitor", "control"]) {
     const view = panel(mode);
     const card = view._zoneCard(view._state.zones[0]);
-    const target = card.match(/<button[^>]*data-action="target:a"[^>]*>/)[0];
+    assert.doesNotMatch(card, /data-action="target:a"/);
+    const target = card.match(/<button[^>]*data-action="up:a"[^>]*>/)[0];
     assert.equal(target.includes("disabled"), mode === "monitor");
     assert.equal(view._simulationTools() === "", mode !== "simulation");
   }
@@ -548,4 +550,127 @@ test("zoom controls disable without history and an old zone view cannot crop ano
   view._render();
   assert.equal(view._plot.start, 0);
   assert.equal(view._plot.end, 3600);
+});
+
+test("airing background requires enabled inference and can be toggled", async () => {
+  const v = panel("simulation");
+  v._state.now = 1200;
+  v._historyPeriod = "1h";
+  v._historyOffset = 0;
+  v.zone.config.ventilation = { enabled: false };
+  v.zone.history = [
+    { time: 0, temperature: 20, airing: true, blocked: 20 },
+    { time: 800, temperature: 21, airing: false },
+  ];
+  assert.doesNotMatch(v._history(), /data-band="airing"/);
+  v.zone.config.ventilation.enabled = true;
+  assert.match(v._history(), /data-band="airing"/);
+  assert.match(v._history(), /data-band="blocked"/);
+  await clickAction(v, "curve:airing");
+  assert.doesNotMatch(v._history(), /data-band="airing"/);
+});
+test("copy clears all hardware and starts at setup", async () => {
+  const v = panel("control");
+  Object.assign(v.zone.config, {
+    actuator: "switch.a",
+    thermostat: "climate.a",
+    contacts: ["binary_sensor.a"],
+    references: ["sensor.a"],
+    temperature_sensor: "sensor.b",
+    humidity_sensor: "sensor.c",
+  });
+  await clickAction(v, "copy:a");
+  const c = v._dialog.config;
+  assert.notEqual(c.id, "a");
+  assert.deepEqual(c.contacts, []);
+  assert.deepEqual(c.references, []);
+  for (const key of [
+    "actuator",
+    "thermostat",
+    "temperature_sensor",
+    "humidity_sensor",
+  ])
+    assert.equal(c[key], "");
+  assert.equal(v.zone.config.actuator, "switch.a");
+});
+test("diagnostics escape sensor names and show threshold values", () => {
+  const v = panel("control");
+  Object.assign(v.zone.config, { cold_tolerance: 0.3, hot_tolerance: 0.2 });
+  v.zone.inputs = { batteries: [{ name: "<svg>", level: 12 }] };
+  const html = v._diagnosis(v.zone);
+  assert.match(html, /20.7 °C/);
+  assert.match(html, /21.2 °C/);
+  assert.match(html, /&lt;svg&gt;/);
+});
+test("overview requests a single recorder batch across zones", async () => {
+  const v = panel("control");
+  v._state.history_available = true;
+  v.zone.history_entities = { temperature: { entity_id: "sensor.a" } };
+  v._state.zones.push({
+    config: { id: "b" },
+    history_entities: { temperature: { entity_id: "sensor.b" } },
+  });
+  let calls = 0;
+  v._hass = {
+    callWS: async (m) => {
+      calls++;
+      assert.deepEqual(m.entity_ids, ["sensor.a", "sensor.b"]);
+      return {};
+    },
+  };
+  await v._loadOverview();
+  await v._loadOverview();
+  assert.equal(calls, 1);
+  assert.equal(v._daily.size, 2);
+});
+
+test("real HA contact picker and offline ID input stay distinct", () => {
+  const v = panel("simulation");
+  v._state.catalog = {
+    contacts: [
+      {
+        name: "Window <a>",
+        entity_id: "binary_sensor.room_window",
+        available: true,
+      },
+    ],
+  };
+  const c = { contacts: ["binary_sensor.room_window"], contact_delay: 600 };
+  const live = v._contactFields(c);
+  assert.match(live, /binary_sensor.room_window" checked/);
+  assert.match(live, /Window &lt;a&gt;/);
+  assert.doesNotMatch(live, /name="contact_id"/);
+  assert.equal(v._simulatedContact(c), false);
+  v._state.catalog = {};
+  assert.match(v._contactFields(c), /name="contact_id"/);
+  assert.equal(v._simulatedContact(c), true);
+});
+test("exercise shows no heating strip or second target button", () => {
+  const v = panel("simulation");
+  v._state.now = 0;
+  v._state.heat_demand = false;
+  Object.assign(v.zone.state, {
+    exercise_until: 300,
+    reason: "valve_exercise",
+  });
+  const html = v._overview();
+  assert.match(html, /Ventilschutz aktiv/);
+  assert.match(html, /Zentraler Wärmebedarf/);
+  assert.doesNotMatch(html, /zone-card heating|data-action="target:a"/);
+  assert.match(html, /data-action="up:a"/);
+  assert.match(html, /data-action="down:a"/);
+});
+test("visible chart includes concise wheel, shift and touch hint", () => {
+  const v = panel("simulation");
+  v._state.now = 1800;
+  v._historyPeriod = "1h";
+  v._historyOffset = 0;
+  v.zone.history = [
+    { time: 0, temperature: 19 },
+    { time: 1800, temperature: 21 },
+  ];
+  assert.match(
+    v._history(),
+    /class="zoom-hint".*Shift \+ Mausrad oder zwei Fingern/,
+  );
 });

@@ -34,6 +34,12 @@ const SIM_DEFAULTS = {
   id: "",
   name: "Zone",
   group: "",
+  contacts: [],
+  contact_pause: false,
+  valve_protection: false,
+  contact_delay: 600,
+  frost: false,
+  frost_target: 8,
   thermostat: "",
   source_kind: "st1820",
   temperature_sensor: "",
@@ -60,6 +66,8 @@ const SIM_DEFAULTS = {
   renew_seconds: 300,
 };
 const SIM_BOUNDS = {
+  contact_delay: [0, 86400],
+  frost_target: [5, 15],
   manual_offset: [-10, 10],
   fallback_offset: [-10, 10],
   min_on: [0, 86400],
@@ -105,6 +113,18 @@ function simZone(data) {
   }
   if (!["st1820", "climate", "sensor"].includes(c.source_kind))
     simFail("source_kind");
+  simBool(c.frost, "frost");
+  simBool(c.valve_protection, "valve_protection");
+  simBool(c.contact_pause, "contact_pause");
+  if (
+    !Array.isArray(c.contacts) ||
+    c.contacts.length > 20 ||
+    new Set(c.contacts).size !== c.contacts.length ||
+    c.contacts.some(
+      (x) => typeof x !== "string" || !/^binary_sensor\.[a-z0-9_]+$/.test(x),
+    )
+  )
+    simFail("contacts");
   simBool(c.sync_target, "sync_target");
   if (c.source_kind === "sensor") {
     c.thermostat = "";
@@ -405,6 +425,7 @@ class SimController {
       },
       reason: "initializing",
       blocked_seconds: 0,
+      exercise_until: null,
       heating_seconds: 0,
       cycles: 0,
     };
@@ -445,7 +466,16 @@ class SimController {
       this.state.manual_reopen_pending = this.state.opened !== true;
     this.state.enabled = enabled;
   }
-  evaluate(now, input, summer, paused, ventilationHold = false) {
+  evaluate(
+    now,
+    input,
+    summer,
+    paused,
+    ventilationHold = false,
+    windowHold = false,
+    effective = this.state.target,
+    exerciseDue = false,
+  ) {
     const c = this.config,
       s = this.state,
       elapsed =
@@ -477,11 +507,69 @@ class SimController {
       return;
     }
     s.temperature = simTemperature(c, input);
-    if (summer || !s.enabled || ventilationHold) {
+    const exercising = s.exercise_until !== null;
+    const hold = !s.enabled || ventilationHold || windowHold;
+    const valid = input.actuator_online && s.temperature.value != null;
+    if (!summer && !hold && valid) {
+      if (
+        s.filtered === null ||
+        s.filter_source !== s.temperature.source ||
+        !c.smoothing
+      )
+        s.filtered = s.temperature.value;
+      else if (elapsed)
+        s.filtered +=
+          (1 - Math.exp(-elapsed / c.smoothing)) *
+          (s.temperature.value - s.filtered);
+      s.filter_source = s.temperature.source;
+    } else resetFilter();
+    const demand =
+      s.filtered !== null && s.filtered <= effective - c.cold_tolerance;
+    const eligible =
+      !hold &&
+      valid &&
+      c.valve_protection &&
+      !demand &&
+      (!c.contacts.length || input.contact_open === false);
+    if (
+      eligible &&
+      ((exercising && s.opened && now < s.exercise_until) ||
+        (!exercising && exerciseDue && s.opened === false))
+    ) {
+      if (!exercising) {
+        s.manual_reopen_pending = false;
+        s.exercise_until = now + 300;
+        this.switch(true, now);
+        s.last_renewed = now;
+        s.lease_deadline = s.exercise_until;
+      }
+      s.reason = "valve_exercise";
+      return;
+    }
+    if (exercising) {
+      s.exercise_until = null;
+      if (!demand) {
+        this.switch(false, now);
+        if (!summer && !hold && valid) {
+          s.reason = "exercise_ended";
+          return;
+        }
+      } else {
+        s.last_renewed = null;
+        if (s.opened) s.last_transition = now;
+      }
+    }
+    if (summer || !s.enabled || ventilationHold || windowHold) {
       s.manual_reopen_pending = false;
       resetFilter();
       this.switch(false, now);
-      s.reason = summer ? "summer" : !s.enabled ? "disabled" : "ventilation";
+      s.reason = summer
+        ? "summer"
+        : !s.enabled
+          ? "disabled"
+          : windowHold
+            ? "window_open"
+            : "ventilation";
       return;
     }
     if (s.temperature.value === null || !input.actuator_online) {
@@ -494,20 +582,9 @@ class SimController {
             : "actuator_unavailable";
       return;
     }
-    if (
-      s.filtered === null ||
-      s.filter_source !== s.temperature.source ||
-      !c.smoothing
-    )
-      s.filtered = s.temperature.value;
-    else if (elapsed)
-      s.filtered +=
-        (1 - Math.exp(-elapsed / c.smoothing)) *
-        (s.temperature.value - s.filtered);
-    s.filter_source = s.temperature.source;
     let desired = s.opened;
-    if (s.filtered <= s.target - c.cold_tolerance) desired = true;
-    else if (s.filtered >= s.target + c.hot_tolerance) desired = false;
+    if (s.filtered <= effective - c.cold_tolerance) desired = true;
+    else if (s.filtered >= effective + c.hot_tolerance) desired = false;
     if (desired !== s.opened && s.last_transition !== null) {
       const remaining = Math.max(
         0,
@@ -531,10 +608,11 @@ class SimController {
   }
 }
 export class BrowserSimulator {
-  constructor(version = "0.4.0b4") {
+  constructor(version = "0.5.0b1") {
     this.version = version;
     this.zones = new Map();
     this.summer = false;
+    this.vacation = { enabled: false, target: 16, group: "" };
     this.paused = false;
     this.now = 0;
     this.revision = 0;
@@ -573,6 +651,17 @@ export class BrowserSimulator {
     if (old && old.controller.state.opened !== false && changed)
       simFail("disable_zone_before_edit");
     if (old) {
+      if (
+        old.config.valve_protection !== c.valve_protection ||
+        old.config.actuator !== c.actuator ||
+        old.config.polarity !== c.polarity
+      )
+        old.exerciseDue = null;
+      if (JSON.stringify(old.config.contacts) !== JSON.stringify(c.contacts)) {
+        delete old.inputs.contact_open;
+        old.contactSince = null;
+        old.contactSent = false;
+      }
       old.config = c;
       old.controller.config = c;
       const s = old.controller.state;
@@ -607,6 +696,7 @@ export class BrowserSimulator {
       });
     }
     const zone = this.zones.get(c.id);
+    if (c.contacts.length) zone.inputs.contact_open ??= false;
     if (c.source_kind === "sensor" || !c.sync_target)
       zone.sync.status = "local";
     for (const ref of c.references)
@@ -642,6 +732,7 @@ export class BrowserSimulator {
             "wall",
             "target",
             "humidity",
+            "contact_open",
             "wall_online",
             "actuator_online",
             "references",
@@ -663,7 +754,7 @@ export class BrowserSimulator {
                   key === "humidity" ? 100 : 85,
                   key,
                 );
-    for (const key of ["wall_online", "actuator_online"])
+    for (const key of ["wall_online", "actuator_online", "contact_open"])
       if (Object.hasOwn(data, key)) simBool(data[key], key);
     if (Object.hasOwn(data, "references")) {
       if (
@@ -742,7 +833,19 @@ export class BrowserSimulator {
           (!rule.zones?.length || rule.zones.includes(id)) &&
           start != null &&
           !this.sent.has(token) &&
-          this.now - start >= rule.after
+          this.now - start >=
+            (rule.clock === "lease" &&
+            rule.id === "expiry" &&
+            rule.after === 86400
+              ? zone.config.lease_seconds
+              : rule.clock === "lease" &&
+                  rule.id === "critical" &&
+                  rule.after === 82800
+                ? this.now - start >= zone.config.lease_seconds
+                  ? Infinity
+                  : zone.config.lease_seconds -
+                    Math.min(3600, zone.config.lease_seconds / 10)
+                : rule.after)
         ) {
           this.sent.add(token);
           emitted.push({
@@ -758,9 +861,21 @@ export class BrowserSimulator {
       this.events[0].notification = message;
     }
   }
+  effective(z) {
+    const v = this.vacation,
+      t = z.controller.state.target;
+    return z.config.frost
+      ? z.config.frost_target
+      : v.enabled && (!v.group || v.group === z.config.group)
+        ? Math.min(t, v.target)
+        : t;
+  }
   tick(now) {
     if (now < this.now) simFail("time_must_be_monotonic");
     this.now = now;
+    let busy = [...this.zones.values()].some(
+      (z) => z.controller.state.exercise_until != null,
+    );
     for (const [id, z] of this.zones) {
       const s = z.controller.state,
         lastRenewed = s.last_renewed;
@@ -792,13 +907,46 @@ export class BrowserSimulator {
         for (const notice of z.ventilation.notices(now, z.config.ventilation))
           this.ventilationNotice(id, notice);
       }
+      const contact =
+        z.config.contacts.length && z.inputs.contact_open === true;
+      if (contact) {
+        z.contactSince ??= now;
+        const elapsed = now - z.contactSince;
+        if (
+          !z.contactSent &&
+          elapsed >= z.config.contact_delay &&
+          this.notifications.enabled &&
+          !this.paused
+        ) {
+          z.contactSent = true;
+          this.ventilationNotice(id, {
+            issue: "window_open",
+            rule: "window_open",
+            elapsed,
+            severity: "info",
+          });
+        }
+      } else {
+        z.contactSince = null;
+        z.contactSent = false;
+      }
+      const track =
+        z.config.valve_protection && s.enabled && z.inputs.actuator_online;
+      if (!track || s.opened !== false) z.exerciseDue = null;
+      else z.exerciseDue ??= now + 14 * 86400;
       z.controller.evaluate(
         now,
         z.inputs,
         this.summer,
         this.paused,
         z.ventilation.snapshot(now, z.config.ventilation).heating_paused,
+        contact && z.config.contact_pause,
+        this.effective(z),
+        !busy && z.exerciseDue != null && now >= z.exerciseDue,
       );
+      if (s.exercise_until != null) busy = true;
+      if (s.opened !== false) z.exerciseDue = null;
+      else if (track) z.exerciseDue ??= now + 14 * 86400;
       if (s.reason !== z.lastReason) {
         this.event(id, s.reason);
         z.lastReason = s.reason;
@@ -807,13 +955,19 @@ export class BrowserSimulator {
       const sample = {
         time: now,
         temperature: s.temperature.value,
-        target: s.target,
+        target: this.effective(z),
+        filtered: s.filtered,
+        blocked: s.blocked_seconds,
+        airing: z.config.ventilation.enabled ? z.ventilation.active : null,
+        fault: s.temperature.value == null || !z.inputs.actuator_online,
         wall: z.inputs.wall,
         humidity:
           z.config.humidity_sensor || z.inputs.wall_online
             ? z.inputs.humidity
             : null,
-        opened: z.inputs.actuator_online ? s.opened : null,
+        opened: z.inputs.actuator_online
+          ? s.opened && s.exercise_until === null
+          : null,
       };
       if (z.history.at(-1)?.time === now)
         z.history[z.history.length - 1] = sample;
@@ -826,6 +980,7 @@ export class BrowserSimulator {
   export() {
     return {
       schema: 1,
+      vacation: this.vacation,
       calibrations: {},
       zones: [...this.zones.values()].map((z) => z.config),
       summer: this.summer,
@@ -850,6 +1005,18 @@ export class BrowserSimulator {
       version: this.version,
       simulation: true,
       hardware_writes: false,
+      heat_demand:
+        !this.summer &&
+        !this.paused &&
+        [...this.zones.values()].some((z) => {
+          const s = z.controller.state;
+          return (
+            s.enabled &&
+            s.opened &&
+            ["heating", "minimum_on"].includes(s.reason) &&
+            z.inputs.actuator_online
+          );
+        }),
       controls_allowed: true,
       mode: "simulation",
       configuration: this.export(),
@@ -860,6 +1027,9 @@ export class BrowserSimulator {
       notifications: this.notifications,
       zones: [...this.zones.values()].map((z) => ({
         config: z.config,
+        effective_target: this.effective(z),
+        exercise_in:
+          z.exerciseDue == null ? null : Math.max(0, z.exerciseDue - this.now),
         state: {
           ...z.controller.state,
           lease_remaining: z.controller.state.lease_deadline
@@ -880,7 +1050,7 @@ export class BrowserSimulator {
               .heating_paused && z.controller.state.opened === false,
         },
         inputs: z.inputs,
-        history: z.history.slice(-240),
+        history: z.history.slice(-1441),
       })),
       events: this.events,
       hardware_checks: {
@@ -947,6 +1117,63 @@ export class BrowserSimulator {
           payload.zone_id,
           payload.value ? "zone_enabled" : "zone_disabled",
         );
+        break;
+      }
+      case "frost": {
+        const c = this.zone(payload.zone_id).config;
+        const temp = simNumber(payload.target, 5, 15, "frost_target");
+        c.frost = simBool(payload.enabled, "enabled");
+        c.frost_target = temp;
+        break;
+      }
+      case "vacation": {
+        if (typeof payload.group !== "string") simFail("vacation");
+        this.vacation = {
+          group: payload.group,
+          enabled: simBool(payload.enabled, "enabled"),
+          target: simNumber(payload.target, 5, 30, "target"),
+        };
+        break;
+      }
+      case "import_config": {
+        if (
+          this.zones.size ||
+          payload.schema !== 1 ||
+          !Array.isArray(payload.zones) ||
+          !payload.zones.length
+        )
+          simFail("import_empty");
+        const staged = new BrowserSimulator(this.version);
+        staged.notifications = simNotifications(payload.notifications ?? {});
+        if (staged.notifications.targets.length)
+          simFail("simulator_has_no_real_notification_targets");
+        staged.summer = simBool(payload.summer ?? false, "summer");
+        if (payload.vacation)
+          staged.command({
+            action: "vacation",
+            payload: payload.vacation,
+            revision: 0,
+          });
+        for (const c of payload.zones) {
+          if (staged.zones.has(c.id)) simFail("duplicate_id");
+          staged.putZone(c);
+          const z = staged.zone(c.id);
+          z.controller.setEnabled(false);
+          z.inputs.target =
+            z.sync.target =
+            z.controller.state.target =
+              z.controller.normalize(
+                payload.preferences?.[c.id]?.target ??
+                  z.controller.state.target,
+              );
+        }
+        Object.assign(this, {
+          events: staged.events,
+          zones: staged.zones,
+          vacation: staged.vacation,
+          summer: staged.summer,
+          notifications: staged.notifications,
+        });
         break;
       }
       case "summer":

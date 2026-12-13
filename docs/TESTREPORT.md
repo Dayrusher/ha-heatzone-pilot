@@ -1,20 +1,24 @@
-# Test report — HeatZone Pilot 0.4.0b4
+# Test report — HeatZone Pilot 0.5.0b1
 
-Status: 9 December 2026. This release was developed and tested in isolated software environments. The user separately reported normal operation after personally upgrading HA to 2026.12.1; that report is initial field feedback, not a complete hardware retest. Generic source and airing checks used emulated devices, the offline browser, and isolated Core only; personal HA was not installed, configured or updated. The active protocol path is implemented and tested with independent device emulation. Authorized short Gen4 timer/reboot and ST1820 KVS tests took place on 30 November; settings were restored afterward. The 1 December offset-delay investigation was read only. The 0.3.0b7 card/timing checks used only the local virtual browser demo; personal HA and devices were not changed. On 2 December, the user accepted the 24-hour and ST1820 offset/display items; authorized real HA and 1PM Gen3 software restarts recovered successfully without a thermal actuator. See the hardware plan for limits and observations.
+Updated 13 December 2026. This release was developed and tested in isolated software environments. The user separately reported normal operation after personally upgrading HA to 2026.12.1; that report is initial field feedback, not a complete hardware retest. Generic source and airing checks used emulated devices, the offline browser, and isolated Core only; personal HA was not installed, configured or updated. The active protocol path is implemented and tested with independent device emulation. Authorized short Gen4 timer/reboot and ST1820 KVS tests took place on 30 November; settings were restored afterward. The 1 December offset-delay investigation was read only. The 0.3.0b7 card/timing checks used only the local virtual browser demo; personal HA and devices were not changed. On 2 December, the user accepted the 24-hour and ST1820 offset/display items; authorized real HA and 1PM Gen3 software restarts recovered successfully without a thermal actuator. See the hardware plan for limits and observations.
 
 ## Automated results
 
 | Check | Environment | Result |
 | --- | --- | --- |
-| Domain logic, failures/boundaries, simulator, protocol, packaging | Python 3.12.16, unittest | 163 passed |
-| Isolated HA adapter contracts | Python 3.14.2, HA Core 2026.11.3 and 2026.12.1 | 58 passed on each version |
-| Frontend, history, browser simulator | Node, node:test | 48 passed |
+| Domain logic, failures/boundaries, simulator, protocol, packaging | Python 3.12.16, unittest | 185 passed |
+| Isolated HA adapter contracts | Python 3.14.2, HA Core 2026.11.3 and 2026.12.1 | 63 passed on each version |
+| Frontend, history, browser simulator | Node, node:test | 61 passed |
 | Installed ZIP, real HTTP/WebSocket/Recorder/entity lifecycle | Isolated Core 2026.11.3 / frontend 20261028.8 and Core 2026.12.1 / frontend 20261125.5, loopback | Initial startup and separate-process restart passed on each version |
 | Python lint/format | Ruff 0.17.6 | Passed |
 | JavaScript/CSS format | Prettier 3.7.4 | Passed |
 | Python syntax | compileall | Passed |
 
-Total: **269 distinct tests plus four Core system scenarios; the 58 HA adapter tests run on both Core versions**. The production manager uses the same ActiveRunner/ShellyProtocol exercised by emulated-device tests. Published commit results, including HACS and Hassfest, are available in [GitHub Actions](https://github.com/Dayrusher/ha-heatzone-pilot/actions).
+Total: **309 distinct tests plus four Core system scenarios. The 63 HA adapter tests run on both Core versions**. The production manager uses the same ActiveRunner/ShellyProtocol exercised by emulated-device tests. Published commit results, including HACS and Hassfest, are available in [GitHub Actions](https://github.com/Dayrusher/ha-heatzone-pilot/actions).
+
+## Comfort and diagnostics in 0.5.0b1
+
+Fifteen browser/Python traces compare 424 checkpoints. Exercise checks cover both seasons, NC and NO, idle timing, interruption, handover to heating and exclusion from recorded heating. A simulated HA zone tracks a selected opening sensor. The system tests verify global demand changes and entity lifecycle. New tests include 500 seeded changes in mode and contact inputs, timer thresholds, conflicting offset feedback, legacy imports, isolated failures and readback checks. Other tests cover linked battery entities, simulated notification services, admin subscriptions, gap-aware summaries, zone copying and conditional chart layers. The installed ZIP serves the new frontend module and delivers real admin subscription events in isolated Core. Physical contact behavior, mobile push delivery, touch gestures on a handset and thermal response require separate checks.
 
 ## Manual OFF/ON and HA 2026.12.1 in 0.4.0b4
 

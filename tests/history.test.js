@@ -393,3 +393,137 @@ test("simulator period clipping carries the prior valve state and preserves miss
   assert.equal(clipHistory(samples, 0, 40)[0].opened, null);
   assert.deepEqual(clipHistory(samples, 0, 5), []);
 });
+
+import {
+  periodStats,
+  historyCsv,
+  withComparison,
+  miniPath,
+} from "../custom_components/heatzone_pilot/frontend/insights.js";
+
+test("time-weighted comfort, heat and air ignore gaps and unknown starts", () => {
+  const samples = [
+    { time: 0, opened: true, temperature: 21, target: 21, airing: false },
+    { time: 10, opened: false, temperature: 19, target: 21, airing: true },
+    { time: 40, opened: true, temperature: null, airing: false },
+    { time: 45, opened: null },
+    { time: 60, opened: true },
+  ];
+  const stats = periodStats(samples);
+  assert.equal(stats.avg, 19.5);
+  assert.equal(stats.comfort, 25);
+  assert.equal(stats.heat, 15);
+  assert.equal(stats.known, 45);
+  assert.equal(stats.starts, 1);
+  assert.equal(stats.air, 30);
+  assert.equal(stats.airStarts, 1);
+  assert.equal(periodStats([{ time: 0 }, { time: 30 }]).heat, null);
+  assert.equal(historyCsv(samples).trim().split("\n").length, 6);
+  assert.ok(!miniPath(samples, 0, 60).includes("NaN"));
+});
+test("comparison preserves independent transitions without interpolation", () => {
+  const joined = withComparison(
+    [
+      { time: 0, temperature: 18 },
+      { time: 20, temperature: 20 },
+    ],
+    [
+      { time: 5, temperature: 22 },
+      { time: 20, temperature: 23 },
+    ],
+  );
+  assert.deepEqual(
+    joined.map((p) => [p.time, p.temperature, p.compare]),
+    [
+      [0, 18, null],
+      [5, 18, 22],
+      [20, 20, 23],
+    ],
+  );
+});
+test("archived targets fall back to the original series before upgrade", () => {
+  const samples = mergeHistory(
+    {
+      a: [{ lu: 0, s: "22" }],
+      b: [
+        { lu: 10, s: "16" },
+        { lu: 12, s: "unavailable" },
+      ],
+      c: [
+        { lu: 5, s: "on" },
+        { lu: 10, s: "off" },
+      ],
+    },
+    {
+      target: { entity_id: "a" },
+      effective: { entity_id: "b" },
+      airing: { entity_id: "c" },
+    },
+    0,
+    20,
+  );
+  assert.deepEqual(
+    samples.map((p) => p.target),
+    [22, 22, 16, null, null],
+  );
+  assert.equal(periodStats(samples).air, 5);
+});
+test("calendar days begin at local midnight", () => {
+  const now = new Date(2026, 11, 13, 16).getTime() / 1000;
+  assert.equal(
+    historyRange("today", 0, now).start,
+    new Date(2026, 11, 13).getTime() / 1000,
+  );
+  assert.equal(
+    historyRange("today", -1, now).end,
+    historyRange("today", 0, now).start,
+  );
+});
+
+import { bindZoom } from "../custom_components/heatzone_pilot/frontend/insights.js";
+test("zoom handles vertical and shift-remapped wheel events and pinch", () => {
+  const listeners = {},
+    factors = [];
+  bindZoom({ addEventListener: (k, cb) => (listeners[k] = cb) }, (factor) => {
+    factors.push(factor);
+    return true;
+  });
+  const event = {
+    target: {
+      closest: () => ({
+        getBoundingClientRect: () => ({ left: 0, width: 500 }),
+      }),
+    },
+    clientX: 125,
+    preventDefault: () => {},
+  };
+  listeners.wheel({ ...event, deltaY: -10 });
+  listeners.wheel({ ...event, shiftKey: true, deltaX: 20, deltaY: 0 });
+  listeners.wheel({ ...event, deltaX: 20, deltaY: 0 });
+  const pinch = (x) => ({
+    ...event,
+    touches: [
+      { clientX: 0, clientY: 0 },
+      { clientX: x, clientY: 0 },
+    ],
+  });
+  listeners.touchstart(pinch(30));
+  listeners.touchmove(pinch(60));
+  listeners.touchend({});
+  assert.deepEqual(factors, [0.8, 1.25, 0.5]);
+});
+test("valve exercise is not counted as heat", () => {
+  const rows = [
+    { lu: 0, s: "off" },
+    { lu: 60, s: "on", a: { valve_exercise: true } },
+    { lu: 360, s: "off" },
+  ];
+  const points = mergeHistory(
+    { valve: rows },
+    { opened: { entity_id: "valve" } },
+    0,
+    600,
+  );
+  assert.equal(periodStats(points).heat, 0);
+  assert.equal(periodStats(points).starts, 0);
+});

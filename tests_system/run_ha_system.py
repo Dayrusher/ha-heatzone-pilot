@@ -209,6 +209,9 @@ async def scenario(args):
                 if args.phase == "initial":
                     assert state["zones"] == [] and not state["hardware_writes"]
                     passed("first installation has no personal presets")
+                    observer = await connect(session, base, token)
+                    subscription = await observer.request(DOMAIN + "/subscribe")
+                    assert subscription["success"], subscription
                     state = await admin.command(
                         "save_zone",
                         {
@@ -228,6 +231,10 @@ async def scenario(args):
                         ),
                         "native climate entity added",
                     )
+                    event = await observer.ws.receive_json(timeout=5)
+                    assert event["type"] == "event" and event["id"] == subscription["id"], event
+                    await observer.ws.close()
+                    passed("admin subscription signals real zone updates")
                     climate_entity = next(
                         s.entity_id
                         for s in hass.states.async_all("climate")
@@ -259,7 +266,7 @@ async def scenario(args):
 
                     await wait_for(
                         hass,
-                        lambda: len(hass.states.async_all("binary_sensor")) == 3,
+                        lambda: len(hass.states.async_all("binary_sensor")) == 4,
                         "native problem, valve and airing binary sensors added",
                     )
                     valve = next(
@@ -268,6 +275,13 @@ async def scenario(args):
                         if s.attributes.get("device_class") == "opening"
                     )
                     assert valve.state == "on", valve
+                    demand_id = next(
+                        x.entity_id
+                        for x in hass.states.async_all("binary_sensor")
+                        if x.attributes.get("icon") == "mdi:radiator"
+                    )
+                    assert hass.states.get(demand_id).state == "on"
+                    passed("global heat demand includes a heating zone")
                     assert state["zones"][0]["sync"]["status"] == "local"
                     state = await admin.command(
                         "ventilation",
@@ -300,6 +314,11 @@ async def scenario(args):
                     assert state["zones"][0]["state"]["enabled"]
                     assert state["zones"][0]["state"]["target"] == 23
                     assert not state["zones"][0]["state"]["opened"]
+                    await wait_for(
+                        hass,
+                        lambda: hass.states.get(demand_id).state == "off",
+                        "global demand stops on an airing hold",
+                    )
                     assert any(e.get("message") == "ventilation_open" for e in state["events"]), state[
                         "events"
                     ]
@@ -317,7 +336,18 @@ async def scenario(args):
                     )
                     assert state["history_available"]
                     entities = state["zones"][0]["history_entities"]
-                    assert set(entities) == {"temperature", "target", "wall", "humidity", "opened"}
+                    assert set(entities) == {
+                        "temperature",
+                        "target",
+                        "wall",
+                        "humidity",
+                        "opened",
+                        "airing",
+                        "blocked",
+                        "filtered",
+                        "effective",
+                        "fault",
+                    }
                     from homeassistant.helpers import entity_registry as er
 
                     registry = er.async_get(hass)
@@ -395,7 +425,11 @@ async def scenario(args):
                         base + f"/heatzone_pilot_static/{state['version']}/panel.js"
                     ) as response:
                         assert response.status == 200 and "HeatZonePilotPanel" in await response.text()
-                    passed("packaged panel asset served by real HTTP registration")
+                    async with session.get(
+                        base + f"/heatzone_pilot_static/{state['version']}/insights.js"
+                    ) as response:
+                        assert response.status == 200 and "periodStats" in await response.text()
+                    passed("packaged panel and statistics module served by real HTTP registration")
                     async with session.post(
                         base + "/api/services/climate/set_hvac_mode",
                         json={"entity_id": climate_entity, "hvac_mode": "off"},
@@ -487,8 +521,11 @@ async def scenario(args):
                     passed("zone deletion removes native climate")
                     await wait_for(
                         hass,
-                        lambda: not hass.states.async_all("binary_sensor"),
-                        "zone deletion removes new binary sensors",
+                        lambda: (
+                            len(hass.states.async_all("binary_sensor")) == 1
+                            and hass.states.async_all("binary_sensor")[0].state == "off"
+                        ),
+                        "zone deletion leaves only the inactive central heat demand",
                     )
                 await admin.ws.close()
             await hass.async_block_till_done()

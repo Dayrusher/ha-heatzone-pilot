@@ -128,6 +128,7 @@ class NotificationPolicy:
         config: NotificationConfig,
         *,
         lease_started_at: float | None = None,
+        lease_seconds: float = 86400,
     ) -> list[dict]:
         events = []
         for key in list(self.active):
@@ -145,13 +146,21 @@ class NotificationPolicy:
             for rule in config.rules:
                 token = (zone, issue, rule["id"])
                 started = lease_started_at if rule.get("clock") == "lease" else self.active[key]
+                delay = rule["after"]
+                if rule.get("clock") == "lease":
+                    if rule["id"] == "critical" and delay == 82800:
+                        delay = lease_seconds - min(3600, lease_seconds / 10)
+                        if started is not None and now - started >= lease_seconds:
+                            continue
+                    elif rule["id"] == "expiry" and delay == 86400:
+                        delay = lease_seconds
                 if (
                     rule["enabled"]
                     and issue in rule["issues"]
                     and (not rule.get("zones") or zone in rule["zones"])
                     and started is not None
                     and token not in self.sent
-                    and now - started >= rule["after"]
+                    and now - started >= delay
                 ):
                     self.sent.add(token)
                     events.append(

@@ -1,5 +1,12 @@
 // History is read through Home Assistant's existing authenticated History API.
-export const HISTORY_SERIES = ["temperature", "target", "wall", "humidity"];
+export const HISTORY_SERIES = [
+  "temperature",
+  "target",
+  "wall",
+  "humidity",
+  "filtered",
+  "compare",
+];
 export const CHART_LAYOUT = {
   width: 820,
   height: 420,
@@ -16,6 +23,7 @@ export const HISTORY_PERIODS = [
   "12h",
   "24h",
   "7d",
+  "today",
   "week",
   "30d",
   "month",
@@ -32,10 +40,14 @@ export function historyRange(
   if (period === "custom") {
     start = new Date(custom.start).getTime() / 1000;
     end = new Date(custom.end).getTime() / 1000;
-  } else if (period === "week" || period === "month") {
+  } else if (period === "today" || period === "week" || period === "month") {
     const date = new Date(now * 1000);
     date.setHours(0, 0, 0, 0);
-    if (period === "week") {
+    if (period === "today") {
+      date.setDate(date.getDate() + offset);
+      start = date.getTime() / 1000;
+      date.setDate(date.getDate() + 1);
+    } else if (period === "week") {
       date.setDate(date.getDate() - ((date.getDay() + 6) % 7) + offset * 7);
       start = date.getTime() / 1000;
       date.setDate(date.getDate() + 7);
@@ -89,8 +101,14 @@ export function mergeHistory(result, entities, start, end) {
         } else if (unit === "°F") value = (value - 32) / 1.8;
         else if (unit === "K") value -= 273.15;
       } else value = null;
-      if (key === "opened")
+      if (["opened", "airing", "fault"].includes(key))
         value = raw === "on" ? true : raw === "off" ? false : null;
+      if (
+        key === "opened" &&
+        value === true &&
+        (row.a ?? row.attributes)?.valve_exercise === true
+      )
+        value = false;
       if (Number.isFinite(time) && time <= end)
         events.push({ time, key, value });
     }
@@ -109,6 +127,13 @@ export function mergeHistory(result, entities, start, end) {
     else samples.push(sample);
   }
   if (samples.at(-1).time < end) samples.push({ time: end, ...values });
+  if (entities.effective) {
+    let seen = false;
+    for (const p of samples) {
+      if ("effective" in p) seen = true;
+      if (seen) p.target = p.effective;
+    }
+  }
   return samples;
 }
 
@@ -134,6 +159,8 @@ export function reduceHistory(samples, buckets = 600) {
   // the temperature reduction, or move to the edge of a reduction bucket.
   for (let i = 1; i < samples.length; i++) {
     if (
+      ["airing", "fault"].some((k) => samples[i][k] !== samples[i - 1][k]) ||
+      samples[i].blocked > 0 !== samples[i - 1].blocked > 0 ||
       (samples[i].opened ?? null) !== (samples[i - 1].opened ?? null) ||
       samples[i].target !== samples[i - 1].target ||
       HISTORY_SERIES.some(

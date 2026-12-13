@@ -38,6 +38,31 @@ class ShellyEntityAdapter:
     def __init__(self, hass):
         self.hass = hass
 
+    def contact_state(self, ids):
+        states = [self.hass.states.get(eid) for eid in ids]
+        if any(s and s.state == "on" for s in states):
+            return True
+        if states and all(s and s.state == "off" for s in states):
+            return False
+        return None
+
+    def contact_catalog(self):
+        registry = er.async_get(self.hass)
+        result = []
+        for state in self.hass.states.async_all("binary_sensor"):
+            entry = registry.async_get(state.entity_id)
+            if entry and (entry.disabled_by or entry.platform == "heatzone_pilot"):
+                continue
+            if state.attributes.get("device_class") in ("door", "window", "opening", "garage_door"):
+                result.append(
+                    {
+                        "entity_id": state.entity_id,
+                        "name": state.name,
+                        "available": state.state in ("on", "off"),
+                    }
+                )
+        return sorted(result, key=lambda x: x["name"].casefold())
+
     def catalog(self):
         registry, devices = er.async_get(self.hass), dr.async_get(self.hass)
         result = {
@@ -45,6 +70,7 @@ class ShellyEntityAdapter:
             "actuators": [],
             "sensors": [],
             "humidity_sensors": [],
+            "contacts": self.contact_catalog(),
             "notify_targets": [],
         }
         for entity in registry.entities.values():
@@ -166,6 +192,8 @@ class ShellyEntityAdapter:
             )
         ):
             raise ValidationError("unsupported_target")
+        if set(config.contacts) - {item["entity_id"] for item in catalog.get("contacts", [])}:
+            raise ValidationError("contacts")
         if config.humidity_sensor and config.humidity_sensor not in {
             i["entity_id"] for i in catalog.get("humidity_sensors", [])
         }:
@@ -230,6 +258,45 @@ class ShellyEntityAdapter:
         ages["wall"] = wall_age if config.source_kind == "sensor" else 0
         power = None
         registry = er.async_get(self.hass)
+        contact_open = self.contact_state(config.contacts)
+        devices = {
+            entry.device_id
+            for eid in (
+                config.temperature_sensor,
+                config.humidity_sensor,
+                config.thermostat,
+                *config.contacts,
+                *config.references,
+            )
+            if eid and (entry := registry.async_get(eid)) and getattr(entry, "device_id", None)
+        }
+        batteries = []
+        if devices:
+            for entry in registry.entities.values():
+                if (
+                    entry.device_id not in devices
+                    or entry.domain not in ("sensor", "binary_sensor")
+                    or entry.disabled_by
+                ):
+                    continue
+                state = self.hass.states.get(entry.entity_id)
+                if state is None or state.attributes.get("device_class") != "battery":
+                    continue
+                level = numeric(state.state) if state.attributes.get("unit_of_measurement") == "%" else None
+                if (
+                    level is not None
+                    and 0 <= level <= 100
+                    or entry.domain == "binary_sensor"
+                    and state.state in ("on", "off")
+                ):
+                    batteries.append(
+                        {
+                            "entity_id": entry.entity_id,
+                            "name": state.name,
+                            "level": level,
+                            "low": level <= 20 if level is not None else state.state == "on",
+                        }
+                    )
         actor = registry.async_get(config.actuator)
         if actor and actor.device_id:
             candidates = []
@@ -261,6 +328,8 @@ class ShellyEntityAdapter:
             "humidity": humidity,
             "sample_id": f"{getattr(wall, 'last_reported', getattr(wall, 'last_updated', None))}:{getattr(humidity_state, 'last_reported', getattr(humidity_state, 'last_updated', None))}",
             "sample_age": wall_age,
+            "contact_open": contact_open,
+            "batteries": batteries,
             "humidity_age": humidity_age,
             "power": power,
             "wall_online": online,

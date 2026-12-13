@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass
 
-from .core import ValidationError, finite, relay_for_open
+from .core import EXERCISE_DURATION, ValidationError, finite, relay_for_open
 
 OFFSET_BASE_KEY = "heatzone_pilot_offset_base_v1"
 LEGACY_OFFSET_BASE_KEY = "heatzone_pilot.offset_base.v1"
@@ -130,12 +130,14 @@ class ShellyProtocol:
             if any(current.get(key) != value for key, value in expected.items()):
                 raise DeviceError("actuator_config_not_confirmed")
 
-    async def set_valve(self, config, opened):
+    async def set_valve(self, config, opened, *, exercise=False):
         if not isinstance(opened, bool):
             raise DeviceError("invalid_valve_command")
         params = {"id": self.actor_id(config), "on": relay_for_open(config.polarity, opened)}
         if opened:
-            params["toggle_after"] = finite(config.lease_seconds, 600, 86400, "lease_seconds")
+            params["toggle_after"] = (
+                EXERCISE_DURATION if exercise else finite(config.lease_seconds, 600, 86400, "lease_seconds")
+            )
         # Renew by setting the SAME state plus a fresh timer. Never toggle or
         # send an intervening closing command merely to extend the lease.
         try:
@@ -145,7 +147,7 @@ class ShellyProtocol:
                 raise DeviceError("output_not_confirmed")
             if opened and (
                 result.remaining is None
-                or not config.lease_seconds - 10 <= result.remaining <= config.lease_seconds + 2
+                or not params["toggle_after"] - 10 <= result.remaining <= params["toggle_after"] + 2
             ):
                 raise DeviceError("lease_not_confirmed")
             if not opened and result.remaining is not None and result.remaining > 0:
@@ -283,8 +285,14 @@ class Calibration:
                     self.pending_stamp = self.previous_offset = self.expected_offset = None
                     self.status = "offset_not_confirmed"
                     return reading["temperature"] - offset + self.baseline
+                # A third offset means an external edit during confirmation.
+                # Wait for a new report before using the device's actual correction.
+                if reading["stamp"] <= self.pending_stamp:
+                    self.status = "awaiting_temperature_report"
+                    return reading["temperature"] - self.previous_offset + self.baseline
+                self.pending_stamp = self.previous_offset = self.expected_offset = None
                 self.status = "offset_not_confirmed"
-                return None
+                return reading["temperature"] - offset + self.baseline
             if reading["stamp"] <= self.pending_stamp:
                 # Config acknowledgement can precede the next sensor report.
                 # Do not subtract a NEW offset from an OLD corrected reading.

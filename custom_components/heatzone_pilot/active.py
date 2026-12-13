@@ -1,6 +1,7 @@
 """Transactional orchestration of the real control path, testable via fake RPC."""
 
 import asyncio
+import logging
 import time
 from copy import deepcopy
 
@@ -15,6 +16,7 @@ class ActiveRunner:
         self.actuator = actuator_factory(self.protocol) if actuator_factory else self.protocol
         self.wall_readings = {}
         self.faults = {}
+        self._prepared = {}
 
     async def sample(self, zid, now):
         engine, config = self.engine, self.engine.zones[zid]
@@ -25,9 +27,16 @@ class ActiveRunner:
         engine.executions[zid] = {"status": "observing", "issue": None}
         try:
             async with asyncio.timeout(10):
-                await self.actuator.prepare(config)
+                signature = (config.actuator, config.polarity, config.lease_seconds, data["local_timeout"])
+                previous = self._prepared.get(zid)
+                if not previous or previous[0] != signature or now - previous[1] >= 300:
+                    await self.actuator.prepare(config)
+                    self._prepared[zid] = (signature, now)
                 observed = await self.actuator.actor_status(config)
             engine.observe_valve(zid, observed.opened, now, state.lease_deadline)
+            if state.exercise_until is not None and observed.opened and observed.local_timeout:
+                if not observed.remaining or observed.remaining > max(0, state.exercise_until - now) + 10:
+                    state.exercise_until = 0
             if state.opened != observed.opened and state.last_evaluated is not None:
                 state.last_transition = now
             if (
@@ -68,6 +77,7 @@ class ActiveRunner:
             if zid in self.faults:
                 engine.executions[zid].update(status="error", issue=self.faults[zid]["issue"])
         except (DeviceError, TimeoutError) as error:
+            self._prepared.pop(zid, None)
             engine.observe_valve(zid, None, now)
             data["actuator_online"] = False
             engine.executions[zid] = {"status": "error", "issue": str(error) or "device_command_failed"}
@@ -135,7 +145,12 @@ class ActiveRunner:
         ):
             try:
                 async with asyncio.timeout(10):
-                    confirmed = await self.actuator.set_valve(config, state.opened)
+                    if state.exercise_until is not None and state.opened:
+                        # Keep an interruption marker before moving a valve.
+                        await self.save()
+                        confirmed = await self.actuator.set_valve(config, True, exercise=True)
+                    else:
+                        confirmed = await self.actuator.set_valve(config, state.opened)
                 state.relay, state.opened = confirmed.relay, confirmed.opened
                 state.lease_deadline = (
                     now + confirmed.remaining if confirmed.opened and confirmed.local_timeout else None
@@ -153,6 +168,7 @@ class ActiveRunner:
                 # requested. Keep the previous confirmed state after failure.
                 controller.state = self._rollback(before, state, now)
                 data["actuator_online"] = False
+                self._prepared.pop(zid, None)
                 execution.update(status="error", issue=str(error) or "device_command_failed")
                 self.faults[zid] = {
                     "issue": execution["issue"],
@@ -163,7 +179,7 @@ class ActiveRunner:
         elif (
             data.get("actuator_online")
             and not state.opened
-            and state.reason in ("satisfied", "summer", "disabled", "ventilation")
+            and state.reason in ("satisfied", "summer", "disabled", "ventilation", "window_open")
         ):
             self.faults.pop(zid, None)
             execution.update(status="observed", issue=None)
@@ -193,10 +209,42 @@ class ActiveRunner:
 
     async def cycle(self, now):
         engine = self.engine
-        await asyncio.gather(*(self.sample(zid, now) for zid in list(engine.zones)))
+        failed_reads = set()
+
+        async def sample(zid):
+            try:
+                await self.sample(zid, now)
+            except Exception:
+                failed_reads.add(zid)
+                logging.getLogger(__name__).exception("Could not read zone %s", zid)
+                self._prepared.pop(zid, None)
+                self.wall_readings.pop(zid, None)
+                engine.inputs[zid] = {"wall_online": False, "actuator_online": False, "references": {}}
+                engine.observe_valve(zid, None, now)
+                engine.executions[zid] = {"status": "error", "issue": "device_command_failed"}
+
+        await asyncio.gather(*(sample(zid) for zid in list(engine.zones)))
         before = {zid: deepcopy(c.state) for zid, c in engine.controllers.items()}
         engine.tick(now, notify=False)
-        await asyncio.gather(*(self.apply(zid, before[zid], now) for zid in list(engine.zones)))
+
+        async def apply(zid):
+            if zid in failed_reads:
+                engine.controllers[zid].state = self._rollback(
+                    before[zid], engine.controllers[zid].state, now
+                )
+                return
+            try:
+                await self.apply(zid, before[zid], now)
+            except Exception:
+                logging.getLogger(__name__).exception("Could not apply zone %s", zid)
+                engine.controllers[zid].state = self._rollback(
+                    before[zid], engine.controllers[zid].state, now
+                )
+                engine.inputs[zid]["actuator_online"] = False
+                engine.executions[zid] = {"status": "error", "issue": "device_command_failed"}
+                self._prepared.pop(zid, None)
+
+        await asyncio.gather(*(apply(zid) for zid in list(engine.zones)))
         # Replace any optimistic curve sample by the final confirmed outcome.
         for zid, controller in engine.controllers.items():
             data = engine.inputs[zid]
@@ -205,7 +253,9 @@ class ActiveRunner:
             engine.observe_valve(zid, state.opened if valid else None, now, state.lease_deadline)
             engine.notify_zone(zid, before[zid].last_renewed)
             if engine.history[zid]:
-                engine.history[zid][-1]["opened"] = controller.state.opened
+                engine.history[zid][-1]["opened"] = (
+                    (state.opened and state.exercise_until is None) if valid else None
+                )
 
     async def target(self, zid):
         engine, config = self.engine, self.engine.zones[zid]
@@ -223,7 +273,9 @@ class ActiveRunner:
                 )
                 sync.old_wall = sync.target = baseline
                 engine.inputs[zid]["target"] = baseline
-                engine.controllers[zid].state.target = baseline
+                engine.controllers[zid].state.target = max(
+                    config.min_target, min(config.max_target, baseline)
+                )
                 if config.source_kind == "st1820":
                     await self.protocol.set_target(config, sync.pending)
                 else:

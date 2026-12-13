@@ -220,6 +220,15 @@ test(
       panel._page = page;
       panel._render();
       assert.ok(shadow.innerHTML.includes("HeatZone"));
+      const logo = readFileSync(
+        new URL("../browser/icon.svg", import.meta.url),
+        "utf8",
+      ).trim();
+      assert.ok(
+        shadow.innerHTML.includes(
+          `<span class="brand-icon" aria-hidden="true">${logo}</span>`,
+        ),
+      );
       assert.ok(!shadow.innerHTML.includes('href="panel.css"'));
     }
     const click = async (action) =>
@@ -274,6 +283,8 @@ test(
     await click("wizard:next");
     formValues = [
       ["source_kind", "sensor"],
+      ["contacts", "binary_sensor.virtual"],
+      ["contact_delay", "1"],
       ["polarity", "NC"],
     ];
     await click("wizard:next");
@@ -287,6 +298,7 @@ test(
       ["min_on", "0"],
       ["min_off", "0"],
       ["source_max_age", "180"],
+      ["valve_protection", "on"],
     ];
     await click("wizard:next");
     formValues = [];
@@ -358,5 +370,46 @@ test(
     await click("history:zoom-reset");
     assert.equal(panel._plot.end - panel._plot.start, 3600);
     assert.equal(panel.zone.state.target, 24);
+    await click("page:overview");
+    assert.equal(panel.zone.config.contacts[0], "binary_sensor.virtual");
+    assert.equal(panel.zone.config.contact_delay, 60);
+    assert.equal(panel.zone.config.valve_protection, true);
+    await click("vacation");
+    formValues = [
+      ["enabled", "on"],
+      ["target", "16"],
+      ["group", ""],
+    ];
+    await click("mode:save");
+    assert.equal(panel.zone.effective_target, 16);
+    assert.equal(panel.zone.state.target, 24);
+    await click("frost:" + sensor.config.id);
+    formValues = [
+      ["enabled", "on"],
+      ["target", "8"],
+    ];
+    await click("mode:save");
+    assert.equal(panel.zone.effective_target, 8);
+    await click("diagnose:" + sensor.config.id);
+    assert.ok(shadow.innerHTML.includes("8.0 °C"));
+    await click("cancel");
+    await click("live:" + sensor.config.id);
+    await click("sim");
+    assert.ok(shadow.innerHTML.includes('name="contact_open"'));
+    formValues = [
+      ["wall", "6"],
+      ["humidity", "45"],
+      ["wall_online", "on"],
+      ["actuator_online", "on"],
+      ["contact_open", "on"],
+    ];
+    await click("sim:save");
+    await click("advance:60");
+    assert.equal(panel.zone.state.opened, true);
+    assert.ok(panel._state.events.some((e) => e.message === "window_open"));
+    await click("page:overview");
+    await click("up:" + sensor.config.id);
+    assert.equal(panel.zone.state.target, 24.5);
+    assert.equal(panel.zone.effective_target, 8);
   },
 );

@@ -6,6 +6,12 @@ from homeassistant.const import EntityCategory, UnitOfPower, UnitOfTemperature, 
 from .entity import ZoneEntity, setup_dynamic
 
 SENSORS = {
+    "effective_target": (
+        "Effective target",
+        SensorDeviceClass.TEMPERATURE,
+        UnitOfTemperature.CELSIUS,
+        SensorStateClass.MEASUREMENT,
+    ),
     "filtered": (
         None,
         SensorDeviceClass.TEMPERATURE,
@@ -89,7 +95,7 @@ class ZoneSensor(ZoneEntity, SensorEntity):
             self._attr_native_unit_of_measurement,
             self._attr_state_class,
         ) = SENSORS[key]
-        if key in ("filtered", "deviation", "blocked", "wall"):
+        if key in ("effective_target", "filtered", "deviation", "blocked", "wall"):
             del self._attr_name
             self._attr_translation_key = key
         if key in ("reason", "sync", "lease"):
@@ -105,12 +111,18 @@ class ZoneSensor(ZoneEntity, SensorEntity):
             return inp.get("wall_reported", inp.get("wall")) if self.key == "wall" else inp.get(self.key)
         if self.key == "reference_mean":
             return s.temperature.reference_mean
+        if self.key == "effective_target":
+            return self.manager.engine.effective_target(self.zone_id)
         if self.key == "target":
             return s.target
         if self.key == "filtered":
             return s.filtered
         if self.key == "deviation":
-            return round(s.target - s.filtered, 3) if s.filtered is not None else None
+            return (
+                round(self.manager.engine.effective_target(self.zone_id) - s.filtered, 3)
+                if s.filtered is not None
+                else None
+            )
         if self.key == "blocked":
             return round(s.blocked_seconds) if s.last_evaluated is not None else None
         if self.key == "heating_hours":
@@ -130,5 +142,11 @@ class ZoneSensor(ZoneEntity, SensorEntity):
         if self.key == "sync":
             return self.manager.engine.sync[self.zone_id].status
         if self.key == "valve":
+            engine = self.manager.engine
+            if (
+                not inp.get("actuator_online")
+                or engine.executions.get(self.zone_id, {}).get("status") == "error"
+            ):
+                return None
             return None if s.opened is None else "open" if s.opened else "closed"
         return None

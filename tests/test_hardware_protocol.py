@@ -237,6 +237,81 @@ class ActiveTests(unittest.IsolatedAsyncioTestCase):
         runner = ActiveRunner(engine, fake, CheckedTransport(fake, hardware.DeviceError), save)
         return fake, engine, runner, save
 
+    async def test_adapter_exception_isolated_from_second_zone(self):
+        fake, engine, runner, _ = self.make()
+        engine.put_zone(config(id="b", name="B", thermostat="climate.b", actuator="switch.b").to_dict())
+        read = fake.read
+
+        def flaky(cfg):
+            if cfg.id == "b":
+                raise RuntimeError("unavailable adapter")
+            return read(cfg)
+
+        fake.read = flaky
+        with self.assertLogs(level="ERROR"):
+            await runner.cycle(0)
+        self.assertTrue(engine.controllers["a"].state.opened)
+        self.assertEqual(engine.executions["b"]["status"], "error")
+        self.assertIsNone(engine.history["b"][-1]["opened"])
+
+    async def test_short_exercise_device_timer_and_handover_without_pulse(self):
+        for polarity in ("NC", "NO"):
+            fake, engine, runner, _ = self.make(
+                DeviceEmulator(polarity=polarity, raw=22), valve_protection=True, polarity=polarity
+            )
+            await runner.cycle(0)
+            interval = 14 * 86400
+            fake.advance(interval)
+            await runner.cycle(interval)
+            self.assertTrue(engine.controllers["a"].state.opened)
+            self.assertEqual(fake.timer_duration, 300)
+            self.assertFalse(engine.heat_demand)
+            fake.advance(60)
+            await runner.cycle(interval + 60)
+            self.assertEqual(fake.deadline, interval + 300)
+            transitions = fake.transitions
+            fake.raw = 18
+            fake.advance(30)
+            await runner.cycle(interval + 90)
+            self.assertEqual(fake.transitions, transitions)
+            self.assertEqual(fake.timer_duration, 86400)
+            self.assertTrue(engine.heat_demand)
+            self.assertEqual(engine.controllers["a"].state.reason, "heating")
+
+    async def test_interrupted_exercise_is_not_replayed_or_promoted_in_deadband(self):
+        fake, engine, runner, _ = self.make(DeviceEmulator(raw=21), valve_protection=True)
+        await runner.cycle(0)
+        fake.advance(14 * 86400)
+        await runner.cycle(14 * 86400)
+        self.assertTrue(fake.relay)
+        engine.restore(engine.export())
+        await runner.cycle(0)
+        self.assertFalse(fake.relay)
+        self.assertFalse(engine.heat_demand)
+        self.assertEqual(fake.transitions, 2)
+
+    async def test_disappearing_exercise_timer_does_not_turn_into_regular_heat(self):
+        fake, engine, runner, _ = self.make(DeviceEmulator(raw=21), valve_protection=True)
+        await runner.cycle(0)
+        fake.advance(14 * 86400)
+        await runner.cycle(14 * 86400)
+        fake.reboot()
+        fake.advance(30)
+        await runner.cycle(14 * 86400 + 30)
+        self.assertFalse(fake.relay)
+        self.assertFalse(engine.heat_demand)
+
+    async def test_preparation_cache_still_reads_switch_each_cycle(self):
+        fake, _, runner, _ = self.make()
+        runner.actuator.prepare = AsyncMock(wraps=runner.actuator.prepare)
+        runner.actuator.actor_status = AsyncMock(wraps=runner.actuator.actor_status)
+        for t in (0, 30, 300):
+            if t:
+                fake.advance(30 if t == 30 else 270)
+            await runner.cycle(t)
+        self.assertEqual(runner.actuator.prepare.await_count, 2)
+        self.assertGreaterEqual(runner.actuator.actor_status.await_count, 3)
+
     async def test_real_counters_follow_confirmed_openings_for_nc_and_no(self):
         for polarity in ("NC", "NO"):
             fake, engine, runner, _ = self.make(

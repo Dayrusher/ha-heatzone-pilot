@@ -31,7 +31,32 @@ from .notifications import NotificationConfig
 from .shelly_adapter import ShellyEntityAdapter
 
 _LOGGER = logging.getLogger(__name__)
+_EN_MESSAGES = {
+    "reference_partial": "Some reference sensors are unavailable.",
+    "reference_fallback": "Using the primary temperature and fallback offset.",
+    "no_temperature": "No valid temperature is available.",
+    "actuator_unavailable": "The actuator cannot be reached.",
+    "sync_error": "Check setpoint synchronization.",
+    "ventilation_open": "Possible airing detected.",
+    "ventilation_reminder": "Please check whether the windows should be closed.",
+    "ventilation_ended": "The airing signal has subsided.",
+    "window_open": "Window contact reports open.",
+    "battery_low": "Low battery. Check the sensor.",
+}
+_EN_NAMES = {
+    "Störung behoben": "Recovery",
+    "Information": "Information",
+    "Störung": "Fault",
+    "Erinnerung": "Reminder",
+    "Heizfreigabe läuft bald ab": "Heating lease expires soon",
+    "Heizfreigabe abgelaufen": "Heating lease expired",
+    "Lüftungshinweis": "Airing",
+    "Fenster prüfen": "Check windows",
+    "Lüftungssignal abgeklungen": "Airing ended",
+}
 _ISSUE_MESSAGES = {
+    "window_open": "Fensterkontakt meldet offen.",
+    "battery_low": "Batterie schwach. Bitte Sensor prüfen.",
     "reference_partial": "Einzelne Referenzsensoren fehlen; die übrigen Messwerte werden verwendet.",
     "reference_fallback": "Referenzsensoren fehlen; die Hauptquelle mit Rückfalloffset wird verwendet.",
     "no_temperature": "Keine gültige Regeltemperatur verfügbar. Bitte die Temperaturquelle prüfen.",
@@ -125,14 +150,16 @@ class HeatZoneManager:
         if self._unsub_states:
             self._unsub_states()
             self._unsub_states = None
-        if self.engine.simulation:
-            return
         entities = {
-            entity
-            for z in self.engine.zones.values()
-            for entity in (z.thermostat, z.temperature_sensor, z.humidity_sensor, z.actuator, *z.references)
-            if entity
+            eid for z in self.engine.zones.values() for eid in z.contacts if eid != "binary_sensor.virtual"
         }
+        if not self.engine.simulation:
+            entities.update(
+                eid
+                for z in self.engine.zones.values()
+                for eid in (z.thermostat, z.temperature_sensor, z.humidity_sensor, z.actuator, *z.references)
+                if eid
+            )
         if entities:
             self._unsub_states = async_track_state_change_event(
                 self.hass, list(entities), self._state_changed
@@ -187,13 +214,34 @@ class HeatZoneManager:
         await self._flush_notifications()
         async_dispatcher_send(self.hass, SIGNAL_UPDATE)
 
+    def _read_simulation_contacts(self):
+        for zid, z in self.engine.zones.items():
+            if z.contacts and z.contacts != ("binary_sensor.virtual",):
+                self.engine.inputs[zid]["contact_open"] = self.adapter.contact_state(z.contacts)
+
+    def _validate_simulation_contacts(self, zone):
+        if not zone.contacts or zone.contacts == ("binary_sensor.virtual",):
+            return
+        if set(zone.contacts) - {item["entity_id"] for item in self.adapter.contact_catalog()}:
+            raise ValidationError("contacts")
+
     async def _evaluate(self, now):
+        if self.engine.simulation:
+            self._read_simulation_contacts()
         if self.runner is not None:
             await self.runner.cycle(now)
             return
         if not self.engine.simulation:
             for zid, config in self.engine.zones.items():
-                self.engine.inputs[zid] = self.adapter.read(config)
+                try:
+                    self.engine.inputs[zid] = self.adapter.read(config)
+                except Exception:
+                    _LOGGER.exception("Could not read monitored zone %s", zid)
+                    self.engine.inputs[zid] = {
+                        "wall_online": False,
+                        "actuator_online": False,
+                        "references": {},
+                    }
         self.engine.tick(now)
 
     async def _flush_notifications(self):
@@ -205,15 +253,27 @@ class HeatZoneManager:
             config = self.engine.zones.get(notice["zone_id"])
             if config is None:
                 continue
+            english = str(getattr(self.hass.config, "language", "de")).startswith("en")
             title = "Störung behoben" if notice["rule"] == "recovery" else notice["rule"]
             message = f"{config.name}: {title}. {_ISSUE_MESSAGES.get(notice['issue'], 'Bitte Live-Monitor prüfen.') if notice['rule'] != 'recovery' else ''}"
+            if english:
+                detail = (
+                    "Issue resolved."
+                    if notice["rule"] == "recovery"
+                    else _EN_MESSAGES.get(notice["issue"], "Check the live monitor.")
+                )
+                message = f"{config.name} · {_EN_NAMES.get(title, title)}. {detail}"
+            if notice["issue"] in ("window_open", "battery_low"):
+                detail = (_EN_MESSAGES if english else _ISSUE_MESSAGES)[notice["issue"]]
+                message = f"{config.name} · {detail} {notice.get('device', '')}"
             if notice.get("elapsed") is not None:
-                message += f" Seit der Erkennung: {int(notice['elapsed'] / 60)} Minuten."
+                message += f" {int(notice['elapsed'] / 60)} min."
             persistent_notification.async_create(
                 self.hass,
                 message,
                 title="HeatZone Pilot",
-                notification_id=f"{DOMAIN}_{notice['zone_id']}_{notice['issue']}",
+                notification_id=f"{DOMAIN}_{notice['zone_id']}_{notice['issue']}"
+                + (f"_{notice['entity_id']}" if "entity_id" in notice else ""),
             )
             for target in self.engine.notifications.targets:
                 task = self.hass.async_create_task(self._deliver(target, message, notice["zone_id"]))
@@ -239,6 +299,8 @@ class HeatZoneManager:
             # Notification delivery runs outside the regulation lock and is bounded.
             _LOGGER.warning("A HeatZone Pilot notification could not be delivered")
             self.engine.event(zone_id, "notification_delivery_failed", "info")
+            return False
+        return True
 
     def snapshot(self):
         result = self.engine.snapshot()
@@ -250,9 +312,18 @@ class HeatZoneManager:
             valve_entity = registry.async_get_entity_id("binary_sensor", DOMAIN, f"{zid}_valve_open")
             if valve_entity:
                 zone["history_entities"]["opened"] = {"entity_id": valve_entity, "unit": None}
+            for key, suffix in (("fault", "problem"), ("airing", "ventilation")):
+                if key == "airing" and not self.engine.zones[zid].ventilation["enabled"]:
+                    continue
+                entity_id = registry.async_get_entity_id("binary_sensor", DOMAIN, f"{zid}_{suffix}")
+                if entity_id:
+                    zone["history_entities"][key] = {"entity_id": entity_id, "unit": None}
             for key, sensor in (
                 ("temperature", "temperature"),
                 ("target", "target"),
+                ("effective", "effective_target"),
+                ("blocked", "blocked"),
+                ("filtered", "filtered"),
                 ("wall", "wall"),
                 ("humidity", "humidity"),
             ):
@@ -273,6 +344,7 @@ class HeatZoneManager:
             self.adapter.catalog()
             if not self.engine.simulation
             else {
+                "contacts": self.adapter.contact_catalog(),
                 "thermostats": [],
                 "actuators": [],
                 "sensors": [],
@@ -282,7 +354,44 @@ class HeatZoneManager:
         )
         return result
 
+    async def _check_closed(self, zid, operation):
+        if not self.engine.confirmed_closed(zid):
+            raise ValidationError(f"disable_zone_before_{operation}")
+        try:
+            async with asyncio.timeout(5):
+                result = await self.runner.actuator.actor_status(self.engine.zones[zid])
+            if result.opened is False and not result.remaining:
+                return
+        except (DeviceError, TimeoutError):
+            pass
+        raise ValidationError(f"disable_zone_before_{operation}")
+
+    async def _test_notification(self, revision):
+        # Resolve recipients while locked. A slow notify service must never
+        # delay a control cycle or wait on its own state change callback.
+        async with self.lock:
+            if self._stopped:
+                raise ValidationError("integration_unloaded")
+            if revision != self.engine.revision:
+                raise ValidationError("configuration_changed_reload")
+            if self.engine.simulation:
+                self.engine.event(None, "test_notification", "info")
+                return self.snapshot()
+            if not self.engine.notifications.enabled:
+                raise ValidationError("notifications_disabled")
+            targets = tuple(self.engine.notifications.targets)
+        message = "HeatZone Pilot · Test"
+        persistent_notification.async_create(self.hass, message, title="HeatZone Pilot")
+        results = await asyncio.gather(*(self._deliver(t, message, None) for t in targets))
+        if not all(results):
+            raise ValidationError("notification_delivery_failed")
+        async with self.lock:
+            self.engine.event(None, "test_notification", "info")
+            return self.snapshot()
+
     async def async_command(self, action, payload, revision=None):
+        if action == "test_notification":
+            return await self._test_notification(revision)
         async with self.lock:
             if self._stopped:
                 raise ValidationError("integration_unloaded")
@@ -291,10 +400,37 @@ class HeatZoneManager:
             if revision != self.engine.revision:
                 raise ValidationError("configuration_changed_reload")
             zones_changed = False
-            if action == "save_zone":
+            if action == "import_config":
+                staged = self.engine.imported(payload)
+                if self.engine.simulation:
+                    for zone in staged.zones.values():
+                        self._validate_simulation_contacts(zone)
+                    if staged.notifications.targets:
+                        raise ValidationError("unknown_notification_target")
+                else:
+                    for zone in staged.zones.values():
+                        self.adapter.validate(zone)
+                    if set(staged.notifications.targets) - {
+                        t["entity_id"] for t in self.adapter.catalog()["notify_targets"]
+                    }:
+                        raise ValidationError("unknown_notification_target")
+                self.engine.__dict__.update(staged.__dict__)
+                zones_changed = True
+            elif action in ("vacation", "frost"):
+                if not self.engine.controls_allowed or self.engine.paused:
+                    raise ValidationError("hardware_writes_locked")
+                if action == "vacation":
+                    self.engine.set_vacation(payload)
+                else:
+                    self.engine.set_frost(payload)
+            elif action == "save_zone":
                 config = ZoneConfig.parse(payload, simulation=self.engine.simulation)
-                if not self.engine.simulation:
+                if self.engine.simulation:
+                    self._validate_simulation_contacts(config)
+                else:
                     self.adapter.validate(config)
+                if self.runner and config.id in self.engine.zones:
+                    await self._check_closed(config.id, "edit")
                 self.engine.put_zone(config.to_dict())
                 registry = dr.async_get(self.hass)
                 device = registry.async_get_device_by_identifier((DOMAIN, config.id), self.entry.entry_id)
@@ -303,7 +439,12 @@ class HeatZoneManager:
                 zones_changed = True
             elif action == "delete_zone":
                 zid = payload.get("zone_id")
+                if self.runner and zid in self.engine.zones:
+                    await self._check_closed(zid, "delete")
                 self.engine.remove_zone(zid)
+                if self.runner:
+                    self.runner.faults.pop(zid, None)
+                    self.runner._prepared.pop(zid, None)
                 device = dr.async_get(self.hass).async_get_device_by_identifier(
                     (DOMAIN, zid), self.entry.entry_id
                 )
@@ -349,14 +490,8 @@ class HeatZoneManager:
                 elif action == "pause":
                     self.engine.paused = boolean(payload.get("value"), "paused")
                 else:
+                    self._read_simulation_contacts()
                     self.engine.advance(payload.get("seconds"))
-            elif action == "test_notification":
-                # An in-panel test in simulation; real destinations remain untouched.
-                self.engine.event(None, "test_notification", "info")
-                if not self.engine.simulation and self.engine.notifications.enabled:
-                    persistent_notification.async_create(
-                        self.hass, "Testbenachrichtigung erfolgreich.", title="HeatZone Pilot"
-                    )
             else:
                 raise ValidationError("unknown_action")
             await self._evaluate(self._clock_now())

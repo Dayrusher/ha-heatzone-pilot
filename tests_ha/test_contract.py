@@ -43,6 +43,83 @@ transport_module = importlib.import_module("custom_components.heatzone_pilot.nat
 
 
 class HaContractTests(unittest.IsolatedAsyncioTestCase):
+    async def test_simulation_reads_selected_real_contact_without_actuation(self):
+        manager = manager_module.HeatZoneManager(
+            self.hass, SimpleNamespace(data={"mode": "simulation"}, entry_id="testcontact")
+        )
+        self.hass.states.async_set("binary_sensor.window", "off", {"device_class": "window"})
+        try:
+            self.assertIn(
+                "binary_sensor.window", [x["entity_id"] for x in manager.snapshot()["catalog"]["contacts"]]
+            )
+            await manager.async_command(
+                "save_zone",
+                {"id": "a", "name": "A", "contacts": ["binary_sensor.window"], "contact_pause": True},
+                manager.engine.revision,
+            )
+            self.assertIsNone(manager.runner)
+            self.assertFalse(manager.engine.inputs["a"]["contact_open"])
+            self.hass.states.async_set("binary_sensor.window", "on", {"device_class": "window"})
+            await self.hass.async_block_till_done()
+            self.assertTrue(manager.engine.inputs["a"]["contact_open"])
+            self.assertEqual(manager.engine.controllers["a"].state.reason, "window_open")
+            self.assertFalse(manager.engine.heat_demand)
+        finally:
+            await manager.async_stop()
+
+    async def test_subscribe_and_unsubscribe(self):
+        connection = Mock()
+        connection.subscriptions = {}
+        connection.user.is_admin = True
+        ws_module.async_subscribe(self.hass, connection, {"id": 42, "type": "heatzone_pilot/subscribe"})
+        manager_module.async_dispatcher_send(self.hass, manager_module.SIGNAL_UPDATE)
+        await self.hass.async_block_till_done()
+        connection.send_message.assert_called_once()
+        connection.subscriptions[42]()
+        manager_module.async_dispatcher_send(self.hass, manager_module.SIGNAL_UPDATE)
+        await self.hass.async_block_till_done()
+        connection.send_message.assert_called_once()
+        connection.user.is_admin = False
+        with self.assertRaises(Unauthorized):
+            ws_module.async_subscribe(self.hass, connection, {"id": 43})
+
+    async def test_notification_test_uses_saved_destinations_only_outside_simulation(self):
+        for mode in ("simulation", "monitor"):
+            manager = manager_module.HeatZoneManager(
+                self.hass, SimpleNamespace(data={"mode": mode}, entry_id="test")
+            )
+            manager.engine.notifications.targets = ["notify.test"]
+            with (
+                patch.object(manager_module.persistent_notification, "async_create") as local,
+                patch.object(manager, "snapshot", return_value={}),
+                patch.object(manager, "_deliver", new=AsyncMock(return_value=True)) as deliver,
+            ):
+                await manager.async_command("test_notification", {}, manager.engine.revision)
+                self.assertEqual(deliver.await_count, int(mode == "monitor"))
+                self.assertEqual(local.call_count, int(mode == "monitor"))
+                if mode == "monitor":
+                    deliver.return_value = False
+                    with self.assertRaisesRegex(ValueError, "notification_delivery_failed"):
+                        await manager.async_command("test_notification", {}, manager.engine.revision)
+
+    async def test_delete_requires_fresh_closed_readback(self):
+        manager = manager_module.HeatZoneManager(
+            self.hass, SimpleNamespace(data={"mode": "control"}, entry_id="test")
+        )
+        e = manager.engine
+        e.put_zone({"id": "a", "name": "A", "thermostat": "climate.wall", "actuator": "switch.test"})
+        e.controllers["a"].state.opened = False
+        e.executions["a"] = {"status": "observed"}
+        for opened, remaining in ((True, 0), (None, 0), (False, 20)):
+            with patch.object(
+                manager.runner.actuator,
+                "actor_status",
+                new=AsyncMock(return_value=SimpleNamespace(opened=opened, remaining=remaining)),
+            ):
+                with self.assertRaisesRegex(ValueError, "disable_zone_before_delete"):
+                    await manager.async_command("delete_zone", {"zone_id": "a"}, e.revision)
+                self.assertIn("a", e.zones)
+
     async def test_native_climate_off_heat_releases_only_manual_closed_dwell(self):
         entry = SimpleNamespace(data={"mode": "simulation"}, entry_id="hzp-manual-reopen")
         manager = manager_module.HeatZoneManager(self.hass, entry)
@@ -225,7 +302,11 @@ class HaContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(climate.native_current_temperature, 20)
         self.assertEqual(climate.hvac_action, "heating")
         self.assertEqual(climate.target_temperature_step, 0.5)
-        self.assertEqual(climate.device_info["identifiers"], {("heatzone_pilot", "a")})
+        info = climate.device_info
+        self.assertEqual(
+            info.identifiers if hasattr(info, "identifiers") else info["identifiers"],
+            {("heatzone_pilot", "a")},
+        )
         sensor = sensor_module.ZoneSensor(manager, "a", "temperature")
         self.assertEqual(sensor.native_value, 20)
         self.assertEqual(sensor.state_class, "measurement")

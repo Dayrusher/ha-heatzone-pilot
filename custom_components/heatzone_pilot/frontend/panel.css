@@ -11,6 +11,11 @@
   --hz-muted: var(--secondary-text-color, #687385);
   --hz-radius: 16px;
   --hz-wall: #8a94a6;
+  --hz-blocked: #ac7cdd;
+  --hz-fault: #ef545f;
+  --hz-airing: #2c93ff;
+  --hz-compare: #d46490;
+  --hz-filtered: #60ad63;
   --hz-target: #c68a27;
   --hz-humidity: color-mix(
     in srgb,
@@ -95,15 +100,12 @@ header {
   text-transform: uppercase;
 }
 .brand-icon {
-  width: 38px;
-  height: 42px;
-  display: grid;
-  place-content: center;
-  background: color-mix(in srgb, var(--hz-accent) 12%, transparent);
-  color: var(--hz-accent);
-  border-radius: 12px;
-  font-size: 35px;
-  font-weight: 600;
+  width: 42px;
+  flex: none;
+}
+.brand-icon svg {
+  margin: 0;
+  aspect-ratio: 1;
 }
 .menu {
   padding: 4px 10px;
@@ -154,6 +156,124 @@ main {
 }
 main.history-main {
   max-width: 1560px;
+}
+summary {
+  cursor: pointer;
+  color: var(--hz-muted);
+}
+.mode .mode-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 92%;
+  vertical-align: middle;
+}
+.tools {
+  border-top: 1px solid var(--hz-border);
+  margin-top: 14px;
+  padding-top: 10px;
+}
+.tools summary {
+  list-style: none;
+  font-weight: 600;
+}
+.readings,
+.stepper {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.readings strong {
+  color: var(--hz-humidity);
+}
+.stepper {
+  align-items: center;
+  font-size: 14px;
+}
+.stepper button {
+  padding: 0;
+  width: 34px;
+  min-height: 34px;
+  font-size: 19px;
+}
+.setpoint {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.daily {
+  color: var(--hz-muted);
+  margin: 10px 0;
+}
+.daily svg {
+  display: block;
+  width: 100%;
+  height: 38px;
+  margin: 0;
+  color: var(--hz-accent);
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+.stats > div,
+fieldset {
+  min-width: 0;
+  border: 1px solid var(--hz-border);
+  border-radius: 12px;
+  padding: 12px;
+}
+.stats small {
+  color: var(--hz-muted);
+  display: block;
+}
+.contact-list {
+  max-height: 160px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.legend button {
+  min-height: 34px;
+  padding: 5px 8px;
+}
+.legend button[aria-pressed="false"] {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+.legend .filtered-line:before,
+.chart-tooltip .filtered-line:before {
+  background: var(--hz-filtered);
+}
+.legend .compare-line:before,
+.chart-tooltip .compare-line:before {
+  background: var(--hz-compare);
+}
+.legend .fault-line:before {
+  background: var(--hz-fault);
+}
+.legend .blocked-line:before {
+  background: var(--hz-blocked);
+}
+.legend .airing-line:before {
+  background: var(--hz-airing);
+}
+@media (max-width: 600px) {
+  .card.zone-card {
+    padding: 14px;
+  }
+  .zone-card .temp {
+    font-size: 30px;
+    margin-top: 8px;
+  }
+  .zone-card .daily svg {
+    height: 27px;
+  }
+  .zone-card .setpoint {
+    margin-top: 10px;
+    padding-top: 8px;
+  }
 }
 .mode-row {
   display: flex;
@@ -509,8 +629,9 @@ dd {
 .legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 20px;
-  font-size: 11px;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
   margin: 12px 0 22px;
 }
 .history-controls {
@@ -870,8 +991,11 @@ th {
   .brand small {
     font-size: 8px;
   }
+  .brand {
+    gap: 8px;
+  }
   .brand-icon {
-    display: none;
+    width: 32px;
   }
   nav {
     padding: 10px 12px;
@@ -930,6 +1054,16 @@ th {
   .zone-grid {
     grid-template-columns: 1fr;
   }
+  header {
+    gap: 6px;
+    padding: 0 10px;
+  }
+  .brand-icon {
+    width: 28px;
+  }
+  .brand strong {
+    font-size: 18px;
+  }
   .brand small {
     letter-spacing: 0.8px;
   }
@@ -954,4 +1088,34 @@ th {
   .reference-input .check {
     margin-top: -10px;
   }
+}
+
+.zoom-hint {
+  display: block;
+  color: var(--hz-muted);
+  font-size: 11px;
+  line-height: 1.55;
+  margin-top: 3px;
+}
+.window-settings,
+.exercise-config {
+  margin: 16px 0;
+}
+.window-settings small,
+.exercise-config small {
+  color: var(--hz-muted);
+  display: block;
+  font-size: 12px;
+}
+.window-settings .check {
+  align-items: center;
+}
+.exercise-config .check {
+  margin-bottom: 4px;
+}
+.demand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }

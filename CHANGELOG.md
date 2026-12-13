@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0b1 — 2026-12-13
+
+- Add opt-in year-round valve exercise, central heat demand and live contact selection for simulated heating. Remove the redundant target button and document zoom gestures in the chart.
+- Add window contact reminders and optional heating pauses, linked battery checks, vacation and frost targets.
+- Add quick setpoint controls, diagnostic explanations, summary charts and recorded heating time to the overview.
+- Add history overlays, comparison, CSV, period statistics, wheel and pinch zoom.
+- Add zone copying, configuration preview and import into an empty installation, plus a real notification test.
+- Constrain linked targets on restore, handle conflicting calibration feedback and derive default lease warnings from the actual timer.
+- Require fresh output feedback for active edits and removal. Isolate zone read failures and use an admin WebSocket subscription for the panel.
+
 ## 0.4.0b4 — 2026-12-09
 
 - Release the current minimum closed time once after manual zone OFF → ON, in both the panel and native climate services. Apply normal heat demand, feedback and retry checks; retain minimum open time and subsequent automatic closed dwell.

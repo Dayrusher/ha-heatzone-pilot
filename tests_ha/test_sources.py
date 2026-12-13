@@ -47,6 +47,39 @@ class GenericSourceTests(unittest.IsolatedAsyncioTestCase):
             simulation=False,
         )
 
+    async def test_contact_and_linked_batteries(self):
+        self.readings()
+        self.hass.states.async_set("binary_sensor.window", "on", {"device_class": "window"})
+        self.hass.states.async_set("binary_sensor.second", "unavailable", {"device_class": "opening"})
+        self.hass.states.async_set(
+            "sensor.cell", "19", {"device_class": "battery", "unit_of_measurement": "%"}
+        )
+
+        def entry(eid):
+            return SimpleNamespace(
+                entity_id=eid,
+                domain=eid.split(".")[0],
+                device_id="contact",
+                disabled_by=None,
+                platform="test",
+                name=None,
+                original_name=None,
+            )
+
+        self.registry.entities = {
+            eid: entry(eid) for eid in ["binary_sensor.window", "binary_sensor.second", "sensor.cell"]
+        }
+        self.registry.async_get = self.registry.entities.get
+        c = self.config(contacts=["binary_sensor.window", "binary_sensor.second"])
+        result = self.adapter.read(c)
+        self.assertTrue(result["contact_open"])
+        self.assertTrue(result["batteries"][0]["low"])
+        self.hass.states.async_set("binary_sensor.window", "off", {"device_class": "window"})
+        self.assertIsNone(self.adapter.read(c)["contact_open"])
+        self.hass.states.async_set("binary_sensor.second", "off", {"device_class": "opening"})
+        self.assertFalse(self.adapter.read(c)["contact_open"])
+        self.assertEqual(len(self.adapter.catalog()["contacts"]), 2)
+
     def readings(self):
         self.hass.states.async_set(
             "sensor.temperature", "66.2", {"unit_of_measurement": "°F", "device_class": "temperature"}

@@ -68,6 +68,8 @@ class ZoneClimate(ZoneEntity, ClimateEntity):
             return None
         if self.hvac_mode == HVACMode.OFF:
             return HVACAction.OFF
+        if self.state_data.exercise_until is not None:
+            return HVACAction.IDLE
         return HVACAction.HEATING if self.state_data.opened else HVACAction.IDLE
 
     @property
@@ -75,6 +77,7 @@ class ZoneClimate(ZoneEntity, ClimateEntity):
         return {
             "simulation": self.manager.engine.simulation,
             "reason": self.state_data.reason,
+            "effective_target_celsius": self.manager.engine.effective_target(self.zone_id),
             "temperature_source": self.state_data.temperature.source,
             "synchronization": self.manager.engine.sync[self.zone_id].status,
             "pending_target_temperature": self.manager.engine.sync[self.zone_id].pending,

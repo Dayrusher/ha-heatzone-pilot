@@ -52,6 +52,15 @@ class Simulator:
                 e.set_target(payload.get("zone_id"), payload.get("value"))
             elif action == "enable":
                 e.set_enabled(payload.get("zone_id"), payload.get("value"))
+            elif action == "frost":
+                e.set_frost(payload)
+            elif action == "vacation":
+                e.set_vacation(payload)
+            elif action == "import_config":
+                staged = e.imported(payload)
+                if staged.notifications.targets:
+                    raise ValidationError("simulator_has_no_real_notification_targets")
+                e.__dict__.update(staged.__dict__)
             elif action == "summer":
                 if e.paused:
                     raise ValidationError("controller_paused")
@@ -103,7 +112,14 @@ def create_server(port=7084):
             if self.path == "/":
                 page = f"""<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HeatZone Pilot · Lokaler Simulator</title><style>body{{margin:0}}button#theme{{position:fixed;bottom:15px;right:18px;z-index:3;border:1px solid #8890a6;border-radius:24px;padding:10px 15px;background:#fff;color:#202735}}body.dark{{--primary-background-color:#131521;--card-background-color:#1e2231;--primary-text-color:#e9edf7;--secondary-text-color:#9ea8bf;--divider-color:#32394b;--primary-color:#a8b7ff;--text-primary-color:#151b30;--error-color:#ff929b}}</style><heatzone-pilot-panel></heatzone-pilot-panel><button id="theme" aria-label="Farbschema wechseln">Hell / Dunkel</button><script type="module">import '/panel.js';const p=document.querySelector('heatzone-pilot-panel');p.hass={{language:'de',callWS:async(msg)=>{{const r=await fetch('/api/request',{{method:'POST',headers:{{'Content-Type':'application/json','X-HZP-Simulator':{json.dumps(token)}}},body:JSON.stringify(msg)}});const result=await r.json();if(!r.ok)throw new Error(result.error);return result;}}}};document.querySelector('#theme').onclick=()=>document.body.classList.toggle('dark');</script></html>"""
                 self.send(200, page.encode(), "text/html; charset=utf-8")
-            elif self.path in ("/panel.js", "/model.js", "/panel.css"):
+            elif self.path in (
+                "/panel.js",
+                "/model.js",
+                "/panel.css",
+                "/insights.js",
+                "/history.js",
+                "/ventilation.js",
+            ):
                 name = self.path[1:]
                 self.send(
                     200,

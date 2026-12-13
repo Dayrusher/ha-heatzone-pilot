@@ -34,6 +34,19 @@ export const duration = (value) =>
         : `${(value / 3600).toFixed(1)} h`;
 
 const ERRORS = {
+  contacts: ["Fensterkontakte prüfen.", "Check window contacts."],
+  import_empty: [
+    "Import nur in eine leere Zonenliste.",
+    "Import requires an empty zone list.",
+  ],
+  notifications_disabled: [
+    "Benachrichtigungen sind ausgeschaltet.",
+    "Notifications are disabled.",
+  ],
+  notification_delivery_failed: [
+    "Mindestens ein Ziel konnte nicht erreicht werden.",
+    "At least one destination failed.",
+  ],
   unsupported_temperature_sensor: [
     "Wähle einen gültigen Temperatursensor aus.",
     "Select a valid temperature sensor.",
@@ -238,6 +251,11 @@ export const REASONS = {
   disabled: ["Zone ausgeschaltet", "Zone off"],
   lease_expired: ["Heizfreigabe abgelaufen", "Heating lease expired"],
   controller_paused: ["HA-Ausfall simuliert", "Simulated HA outage"],
+  valve_exercise: ["Ventilschutz aktiv", "Valve exercise active"],
+  exercise_ended: ["Ventilschutz beendet", "Valve exercise finished"],
+  window_open: ["Fenster offen", "Window open"],
+  battery_low: ["Batterie schwach", "Low battery"],
+  target_limited: ["Sollwert begrenzt", "Setpoint limited"],
   actuator_unavailable: ["Aktor nicht erreichbar", "Actuator unavailable"],
   monitor_only: ["Nur Überwachung", "Monitoring only"],
   references: ["Referenzmittelwert", "Reference average"],
@@ -272,10 +290,11 @@ export const REASONS = {
   zone_disabled: ["Zone ausgeschaltet", "Zone disabled"],
   summer_on: ["Sommerbetrieb aktiviert", "Summer mode enabled"],
   summer_off: ["Sommerbetrieb deaktiviert", "Summer mode disabled"],
-  test_notification: [
-    "Testbenachrichtigung erfolgreich",
-    "Test notification successful",
+  notification_delivery_failed: [
+    "Benachrichtigung fehlgeschlagen",
+    "Notification failed",
   ],
+  test_notification: ["Testmeldung angefordert", "Test notification requested"],
   timer_24h: ["24-Stunden-Timer", "24-hour timer"],
   timer_renewal: [
     "Verlängerung ohne Relaisimpuls",
@@ -376,7 +395,7 @@ export const TEXT = {
     emptyText:
       "Starte den Assistenten. Es sind keine Zonen, Geräte oder persönlichen Werte voreingestellt.",
     simNotice:
-      "Simulationsmodus · Alle Gerätewerte sind virtuell. Es werden keine Geräte geschaltet und keine echten Push-Nachrichten gesendet.",
+      "Simulation · Temperatur und Aktor sind virtuell. In Home Assistant kannst du echte Fensterkontakte mitlesen. Schaltbefehle und Push-Nachrichten bleiben simuliert.",
     monitorNotice:
       "Überwachung · Reale Geräte werden ausschließlich gelesen. Für Gerätesteuerung ist die Betriebsart Aktive Regelung erforderlich.",
     open: "Offen",
@@ -512,6 +531,7 @@ export const TEXT = {
     period_12h: "Letzte 12 Stunden",
     period_24h: "Letzte 24 Stunden",
     period_7d: "Letzte 7 Tage",
+    period_today: "Kalendertag",
     period_week: "Kalenderwoche",
     period_30d: "Letzte 30 Tage",
     period_month: "Kalendermonat",
@@ -645,7 +665,7 @@ export const TEXT = {
     emptyText:
       "Start the wizard. No zones, devices or personal settings are preconfigured.",
     simNotice:
-      "Simulation mode · All device values are virtual. No devices are switched and no real push notifications are sent.",
+      "Simulation · Temperature and actuator are virtual. Home Assistant can read selected live window contacts. Device commands and push notifications stay simulated.",
     monitorNotice:
       "Monitoring · Real devices are read only. Device control requires the Active control mode.",
     open: "Open",
@@ -780,6 +800,7 @@ export const TEXT = {
     period_12h: "Last 12 hours",
     period_24h: "Last 24 hours",
     period_7d: "Last 7 days",
+    period_today: "Calendar day",
     period_week: "Calendar week",
     period_30d: "Last 30 days",
     period_month: "Calendar month",
@@ -837,7 +858,7 @@ export const TEXT = {
 export function chart(samples, lang = "de", bounds = null, options = {}) {
   if (!Array.isArray(samples) || samples.length < 2) return "";
   const values = samples
-    .flatMap((s) => [s.temperature, s.target, s.wall])
+    .flatMap((s) => [s.temperature, s.target, s.wall, s.filtered, s.compare])
     .filter((v) => typeof v === "number" && Number.isFinite(v));
   if (
     !values.length &&
@@ -846,8 +867,12 @@ export function chart(samples, lang = "de", bounds = null, options = {}) {
     )
   )
     return "";
-  const low = values.length ? Math.floor(Math.min(...values) - 0.5) : 0,
-    high = values.length ? Math.ceil(Math.max(...values) + 0.5) : 1;
+  const low = values.length
+      ? Math.floor(values.reduce((a, b) => Math.min(a, b)) - 0.5)
+      : 0,
+    high = values.length
+      ? Math.ceil(values.reduce((a, b) => Math.max(a, b)) + 0.5)
+      : 1;
   const t0 = bounds?.start ?? samples[0].time,
     span = Math.max(1, (bounds?.end ?? samples.at(-1).time) - t0);
   const {
@@ -922,6 +947,24 @@ export function chart(samples, lang = "de", bounds = null, options = {}) {
       : duration(time - t0);
     return `<text x="${x(time)}" y="${timeY}" text-anchor="${i === 0 ? "start" : i === 4 ? "end" : "middle"}">${esc(text)}</text>`;
   }).join("");
+  const bands = ["airing", "fault", "blocked"]
+    .map((key) =>
+      heatingIntervals(
+        samples.map((s) => ({
+          time: s.time,
+          opened: key === "blocked" ? s.blocked > 0 : s[key] === true,
+        })),
+        t0,
+        t0 + span,
+      )
+        .filter((i) => i.opened)
+        .map(
+          (i) =>
+            `<rect data-band="${key}" x="${x(i.start)}" width="${x(i.end) - x(i.start)}" y="${top}" height="${bottom - top}" fill="var(--hz-${key})" opacity=".17"/>`,
+        )
+        .join(""),
+    )
+    .join("");
   const heating = heatingIntervals(samples, t0, t0 + span)
     .map((interval) => {
       const state =
@@ -934,12 +977,13 @@ export function chart(samples, lang = "de", bounds = null, options = {}) {
     })
     .join("");
   return `<svg viewBox="0 0 ${width} ${height}" data-low="${low}" data-high="${high}" role="img" aria-label="${lang === "en" ? "Temperature, humidity and heating history" : "Temperatur-, Luftfeuchtigkeits- und Heizverlauf"}">
-    <g fill="currentColor" font-size="11">${ticks}${timeTicks}</g>
+    ${bands}<g fill="currentColor" font-size="11">${ticks}${timeTicks}</g>
     <g data-series="heating" aria-label="${esc(TEXT[lang].heatingHistory)}"><text x="${left - 7}" y="${heatingBottom - 2}" text-anchor="end" fill="currentColor" font-size="10">${esc(TEXT[lang].heatingTrack)}</text>${heating}</g>
     <path data-series="wall" d="${path("wall")}" class="history-line" fill="none" stroke="var(--hz-wall, #8a94a6)" stroke-width="1.25" opacity=".55"/>
     <path data-series="target" d="${path("target")}" class="history-line" fill="none" stroke="var(--hz-target, #c68a27)" stroke-width="1.75" stroke-dasharray="6 5"/>
     <path data-series="temperature" d="${path("temperature")}" class="history-line" fill="none" stroke="var(--primary-color, #4d70e8)" stroke-width="2.25"/>
-    <path data-series="humidity" d="${path("humidity")}" class="history-line" fill="none" stroke="var(--hz-humidity, #168b83)" stroke-width="1.75"/>
+    ${["filtered", "compare"].map((k) => `<path data-series="${k}" d="${path(k)}" class="history-line" fill="none" stroke="var(--hz-${k})" stroke-width="1.8"/>`).join("")}
+ <path data-series="humidity" d="${path("humidity")}" class="history-line" fill="none" stroke="var(--hz-humidity, #168b83)" stroke-width="1.75"/>
     ${HISTORY_SERIES.map((key) => `<circle data-point="${key}" r="4" fill="var(--${key === "temperature" ? "primary-color" : `hz-${key}`})" stroke="var(--card-background-color, #fff)" stroke-width="2" style="display:none"/>`).join("")}
   </svg>`;
 }

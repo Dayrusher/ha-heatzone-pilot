@@ -252,6 +252,67 @@ def fixtures():
                 ("advance", {"seconds": 1800}),
             ],
         )
+    run(
+        "Contact and local modes",
+        [
+            (
+                "save_zone",
+                {
+                    "id": "a",
+                    "name": "Bedroom",
+                    "group": "West",
+                    "contacts": ["binary_sensor.window"],
+                    "contact_pause": True,
+                    "smoothing": 0,
+                },
+            ),
+            ("simulation_input", {"zone_id": "a", "values": {"wall": 18, "contact_open": True}}),
+            ("advance", {"seconds": 600}),
+            ("simulation_input", {"zone_id": "a", "values": {"contact_open": False}}),
+            ("vacation", {"enabled": True, "target": 16, "group": "West"}),
+            ("frost", {"zone_id": "a", "enabled": True, "target": 8}),
+            ("advance", {"seconds": 60}),
+            ("frost", {"zone_id": "a", "enabled": False, "target": 8}),
+            ("vacation", {"enabled": False, "target": 16, "group": ""}),
+        ],
+    )
+    run(
+        "Import backup",
+        [
+            (
+                "import_config",
+                {
+                    "schema": 1,
+                    "zones": [{"id": "a", "name": "Room"}],
+                    "preferences": {"a": {"target": 19, "enabled": True}},
+                },
+            )
+        ],
+    )
+    run(
+        "Winter exercise, summer exercise and demand",
+        [
+            (
+                "save_zone",
+                {
+                    "id": "a",
+                    "name": "Exercise",
+                    "valve_protection": True,
+                    "smoothing": 0,
+                    "min_on": 0,
+                    "min_off": 0,
+                },
+            ),
+            ("advance", {"seconds": 604800}),
+            ("advance", {"seconds": 604800}),
+            ("advance", {"seconds": 60}),
+            ("simulation_input", {"zone_id": "a", "values": {"wall": 18}}),
+            ("summer", {"value": True}),
+            ("advance", {"seconds": 604800}),
+            ("advance", {"seconds": 604800}),
+            ("advance", {"seconds": 300}),
+        ],
+    )
     return cases
 
 

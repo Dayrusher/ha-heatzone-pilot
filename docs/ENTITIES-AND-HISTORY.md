@@ -1,5 +1,19 @@
 # Entities and history
 
+## Overview and history in 0.5.0b1
+
+The global binary sensor **HeatZone Pilot Central heat demand** follows confirmed heating across all zones. The valve binary sensor reports the physical relay inference during exercise and includes a `valve_exercise` attribute. The history chart and daily summary exclude marked exercise periods from heating. Valve opening counters still include physical exercise movements.
+
+Change the setpoint directly with **−** and **+**. A small chart hint describes wheel, Shift + wheel and two-finger zoom.
+
+The effective target sensor reflects local frost and vacation overrides. The original target remains available to the wall thermostat and the native climate entity. The history target falls back to the original target before the first effective-target record.
+
+Daily counters use browser-local midnight. A start means an observed closed-to-open transition. A valve already open at the left boundary adds duration and no extra start. Gaps contribute no duration. A complete lack of recorded states displays a dash. The daily card can lag by one minute.
+
+Click a legend item to hide a series. Choose another zone to compare its temperature. Red bands use the problem entity, including synchronization faults. Purple bands indicate a requested change delayed by a minimum time. Blue bands use the inference entity only while airing inference is enabled. They do not represent physical contact states.
+
+The summary and CSV follow the visible time interval, including zoom. Hidden series remain in the export and calculations. The mean is weighted by known time, using the last recorded state until the next change. Comfort is the share of paired readings within ±0.5 °C of the effective target, weighted by duration. Coverage is shown separately for temperature and valve state. CSV uses UTC ISO timestamps, Celsius, percent and seconds, with empty cells for unknown values. Chart interpolation does not alter the exported values.
+
 ## Zone card controls
 
 From **0.4.0b3**, Overview and the former Zones page are a single **Overview**. It contains every zone's ON/OFF switch, target, Edit, Live monitor, Airing detection and Remove actions. The duplicated Zones navigation tab is removed. Removal keeps the existing confirmed-closure check in active control and the separate confirmation dialog. No zone configuration or entity is removed by this navigation change.

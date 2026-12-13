@@ -6,6 +6,12 @@ From 0.4.0b1, `source_kind` selects the legacy ST1820 adapter, a native HA clima
 
 One Home Assistant integration entry manages dynamic heating zones. Setup starts empty. Simulation, monitoring, and active control are separate entry modes; saved zone data cannot enable active control. Management WebSocket commands require administrator privileges on the server and carry a revision to reject stale forms.
 
+## Updates and history
+
+The administrator panel subscribes to `heatzone_pilot/subscribe` and coalesces update signals. After a signal it requests current state through the existing authenticated command endpoint. A one-minute fallback also handles older or interrupted connections. Editing dialogs retain their drafts. One Recorder request per minute at most for an unchanged set of overview entities supplies all small charts. The live snapshot omits the real-mode history buffer. The offline simulator keeps up to 1,441 recent points per zone.
+
+The control runner prepares each actuator on first contact, after a changed signature, after communication errors and at least every five minutes during normal operation. It reads output feedback on every cycle. Unexpected adapter failures are isolated by zone. The notification test snapshots destinations while locked and sends outside the regulation lock.
+
 ## Modules and data flow
 
 | Module | Responsibility |
@@ -50,4 +56,4 @@ Open outputs, pending commands, sensor measurements, and monotonic lease deadlin
 
 Real charts use the existing authenticated HA History/Recorder interface and registry-derived entity IDs. Recorder retention and exclusions remain unchanged. Simulation uses only its bounded in-memory session history. Cumulative real open-duration/cycle totals use confirmed observations and are saved periodically; outages are not backfilled. See [entities and history](ENTITIES-AND-HISTORY.md).
 
-Sanitized diagnostics omit zone names, entity IDs, measurements, IP addresses, and credentials. Explicit configuration exports contain user-defined zones, device assignments, and required calibration metadata. Hardware/firmware acceptance remains separate from automated software tests.
+Sanitized diagnostics omit zone names, entity IDs, measurements, IP addresses, and credentials. Explicit configuration exports contain user-defined zones, device assignments, and notification destinations. The portable export excludes internal calibration metadata and runtime counters. Hardware/firmware acceptance remains separate from automated software tests.

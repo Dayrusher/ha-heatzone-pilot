@@ -6,14 +6,19 @@ except ImportError:
     import voluptuous as vol
 
 from homeassistant.components import websocket_api
+from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .const import DOMAIN
+from .const import DOMAIN, SIGNAL_UPDATE
 from .core import ValidationError
 
 ACTIONS = (
     "get",
     "save_zone",
+    "import_config",
+    "vacation",
+    "frost",
     "delete_zone",
     "target",
     "enable",
@@ -29,6 +34,21 @@ ACTIONS = (
 
 def async_register(hass):
     websocket_api.async_register_command(hass, async_request)
+    websocket_api.async_register_command(hass, async_subscribe)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe"})
+@callback
+def async_subscribe(hass, connection, msg):
+    if connection.user is None or not connection.user.is_admin:
+        raise Unauthorized
+
+    @callback
+    def changed():
+        connection.send_message(websocket_api.event_message(msg["id"], {}))
+
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_UPDATE, changed)
+    connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command(

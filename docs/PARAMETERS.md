@@ -37,11 +37,23 @@ Manual/fallback offsets are relative to the original stored ST1820 baseline. Zer
 
 For sensor-only and generic climate sources, offsets affect HeatZone only and never write device calibration. Their local target starts at 21 °C (constrained to configured limits) and persists. See [sources and airing](SOURCES-AND-AIRING.md) for all new detection thresholds, timing ranges, defaults, reset behavior and battery limitations.
 
+## Optional controls
+
+| Setting | Default | Scope or range |
+| --- | --- | --- |
+| Valve exercise | Off | Per enabled zone, 5 minutes after 14 days closed, year-round |
+| Window contacts | None | Up to 20 opening, window, door or garage door entities per zone |
+| Pause on open contact | Off | Per zone, independent of inferred airing |
+| Open contact reminder | 10 min | 0–1440 min, once per continuous opening |
+| Vacation | Off, 16 °C | 5–30 °C cap, all zones or one group |
+| Frost mode | Off, 8 °C | 5–15 °C fixed target, per zone |
+| Battery warning | Automatic | At or below 20% or a low-battery flag |
+
 ## Notification rules
 
 Each rule has a name, enabled state, delay, time reference, trigger, and optional zone scope. Recipients and recovery messages are global. Empty zone selection means all zones. Zero rules or globally disabled notifications are allowed and do not disable regulation or the watchdog model.
 
-Defaults: information after 15 min, fault after 15 min, reminder after 6 h; lease warning after 23 h and expiry notice after 24 h since the last lease. No previous lease means no lease-expiry notice. All thresholds are editable.
+Defaults: information after 15 min, fault after 15 min, reminder after 6 h; lease warning after 23 h and expiry notice after 24 h since the last lease. No previous lease means no lease-expiry notice. The default lease warning follows the final 10% of shorter timers with a maximum lead of one hour. The default expiry follows the configured lease. Custom delay values are retained.
 
 ## Interpretation and limits
 

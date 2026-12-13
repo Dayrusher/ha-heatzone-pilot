@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "HeatZone Pilot",
-        "description": "Beginne mit einer leeren Installation. Die Simulation verwendet ausschließlich virtuelle Geräte. Die Überwachung liest vorhandene ST1820-Entitäten aus der offiziellen Shelly-Integration und geeignete HA-Schaltaktoren. Aktive Regelung steuert die zugeordneten Ventile und synchronisiert Wand-Sollwerte und Offsets. Die Simulation greift auf keine Geräte zu.",
+        "description": "Starte ohne voreingestellte Zonen. In der Simulation sind Temperatur und Aktor virtuell. Ausgewählte Fensterkontakte können echte Zustände liefern. Die Überwachung liest Geräte nur aus. Aktive Regelung schaltet die zugeordneten Ventile und synchronisiert je nach Einstellung Sollwerte und Offsets.",
         "data": {
           "mode": "Betriebsart"
         },
@@ -36,6 +36,9 @@
   },
   "entity": {
     "binary_sensor": {
+      "heat_demand": {
+        "name": "HeatZone Pilot Zentraler Wärmebedarf"
+      },
       "problem": {
         "name": "Störung"
       },
@@ -47,6 +50,9 @@
       }
     },
     "sensor": {
+      "effective_target": {
+        "name": "Wirksamer Sollwert"
+      },
       "filtered": {
         "name": "Geglättete Regeltemperatur"
       },

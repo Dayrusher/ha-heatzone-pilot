@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from typing import Any
 
 from .const import PROJECT_HARDWARE_CHECKS, VERSION
 from .core import (
+    EXERCISE_INTERVAL,
     Controller,
     Reading,
     ValidationError,
@@ -41,6 +42,11 @@ class Engine:
         self.ventilation: dict[str, VentilationDetector] = {}
         self.inputs: dict[str, dict] = {}
         self.summer = False
+        self.vacation = {"enabled": False, "target": 16, "group": ""}
+        self.exercise_due = {}
+        self.contact_since = {}
+        self.contact_sent = set()
+        self.low_batteries = set()
         self.notifications = NotificationConfig()
         self.policy = NotificationPolicy()
         self.events: deque[dict] = deque(maxlen=300)
@@ -67,9 +73,22 @@ class Engine:
         # Never restore output states, leases, a pending command, or sensor values.
         return {
             "schema": 1,
+            "vacation": dict(self.vacation),
             **(
                 {"statistics": {zid: stats.export() for zid, stats in self.valve_statistics.items()}}
                 if not self.simulation
+                else {}
+            ),
+            **(
+                {
+                    "exercise_in_progress": [
+                        zid for zid, c in self.controllers.items() if c.state.exercise_until is not None
+                    ],
+                    "exercise_remaining": {
+                        zid: max(0, due - self.now) for zid, due in self.exercise_due.items()
+                    },
+                }
+                if self.control
                 else {}
             ),
             "calibrations": {zid: calibration.export() for zid, calibration in self.calibrations.items()},
@@ -103,11 +122,33 @@ class Engine:
             if not isinstance(pref, dict):
                 raise ValidationError("storage_preferences")
             controller = staged.controllers[z.id]
-            controller.set_target(pref.get("target", controller.state.target))
+            target = pref.get("target", controller.state.target)
+            if z.target_linked:
+                target = max(z.min_target, min(z.max_target, finite(target, 5, 35, "target")))
+            controller.set_target(target)
             controller.state.enabled = boolean(pref.get("enabled", True), "enabled")
             staged.sync[z.id].target = controller.state.target
             staged.inputs[z.id]["target"] = controller.state.target
         staged.summer, staged.notifications = summer, notifications
+        if "vacation" in data:
+            staged.set_vacation(data["vacation"])
+        if self.control:
+            # Restore no command. A pending movement is already over at
+            # startup, so the first readback must close it unless heat is due.
+            interrupted = data.get("exercise_in_progress", [])
+            if not isinstance(interrupted, list) or not all(isinstance(zid, str) for zid in interrupted):
+                raise ValidationError("exercise_in_progress")
+            for zid in interrupted:
+                if zid in staged.zones and staged.zones[zid].valve_protection:
+                    staged.controllers[zid].state.exercise_until = 0
+            remaining = data.get("exercise_remaining", {})
+            if not isinstance(remaining, dict):
+                raise ValidationError("exercise_remaining")
+            for zid, z in staged.zones.items():
+                if z.valve_protection and zid in remaining:
+                    staged.exercise_due[zid] = finite(
+                        remaining[zid], 0, EXERCISE_INTERVAL, "exercise_remaining"
+                    )
         if not self.simulation:
             statistics = data.get("statistics", {})
             if not isinstance(statistics, dict):
@@ -128,6 +169,69 @@ class Engine:
                 staged.calibrations[zid] = calibration
         self.__dict__.update(staged.__dict__)
 
+    def imported(self, data):
+        # Stage a portable backup separately. Never import hardware calibration,
+        # device feedback, timers or active output preferences.
+        if self.zones or not isinstance(data, dict) or not data.get("zones"):
+            raise ValidationError("import_empty")
+        staged = Engine(simulation=self.simulation, control=self.control)
+        staged.restore(
+            {
+                k: v
+                for k, v in data.items()
+                if k in {"schema", "zones", "preferences", "vacation", "summer", "notifications"}
+            }
+        )
+        for controller in staged.controllers.values():
+            controller.state.enabled = False
+        staged.revision = self.revision
+        staged.now = self.now
+        return staged
+
+    def set_frost(self, data):
+
+        zid = data.get("zone_id")
+        if not isinstance(zid, str) or zid not in self.zones:
+            raise ValidationError("unknown_zone")
+        config = replace(
+            self.zones[zid],
+            frost=boolean(data.get("enabled"), "enabled"),
+            frost_target=finite(data.get("target"), 5, 15, "frost_target"),
+        )
+        self.zones[zid] = self.controllers[zid].config = config
+
+    def set_vacation(self, data):
+        if (
+            not isinstance(data, dict)
+            or set(data) != {"enabled", "target", "group"}
+            or not isinstance(data["group"], str)
+            or len(data["group"]) > 100
+        ):
+            raise ValidationError("vacation")
+        self.vacation = {
+            "enabled": boolean(data["enabled"], "enabled"),
+            "target": finite(data["target"], 5, 30, "target"),
+            "group": data["group"],
+        }
+
+    def effective_target(self, zid):
+        c = self.controllers[zid]
+        v = self.vacation
+        if c.config.frost:
+            return c.config.frost_target
+        if v["enabled"] and (not v["group"] or c.config.group == v["group"]):
+            return min(c.state.target, v["target"])
+        return c.state.target
+
+    def confirmed_closed(self, zid):
+        return self.controllers[zid].state.opened is False and (
+            not self.control
+            or (
+                self.inputs[zid].get("actuator_online")
+                and self.executions.get(zid, {}).get("status") in ("confirmed", "observed")
+            )
+        )
+
     def put_zone(self, data: dict) -> str:
         z = ZoneConfig.parse(data, simulation=self.simulation)
         candidates = [other for other in self.zones.values() if other.id != z.id] + [z]
@@ -136,8 +240,18 @@ class Engine:
         validate_assignments(candidates)
         existing = self.controllers.get(z.id)
         changed = existing is not None and existing.config != z
-        if self.controls_allowed and existing and existing.state.opened is not False and existing.config != z:
+        if self.controls_allowed and existing and not self.confirmed_closed(z.id) and existing.config != z:
             raise ValidationError("disable_zone_before_edit")
+        if existing and (
+            existing.config.valve_protection != z.valve_protection
+            or existing.config.actuator != z.actuator
+            or existing.config.polarity != z.polarity
+        ):
+            self.exercise_due.pop(z.id, None)
+        if existing and existing.config.contacts != z.contacts:
+            self.inputs[z.id].pop("contact_open", None)
+            self.contact_since.pop(z.id, None)
+            self.contact_sent.discard(z.id)
         self.zones[z.id] = z
         if z.id in self.calibrations and (
             z.source_kind != "st1820" or self.calibrations[z.id].thermostat != z.thermostat
@@ -179,6 +293,8 @@ class Engine:
             self.history[z.id] = deque(maxlen=2880)
         if not z.target_linked:
             self.sync[z.id].status = "local"
+        if self.simulation and z.contacts:
+            self.inputs[z.id].setdefault("contact_open", False)
         for ref in z.references:
             self.inputs[z.id]["references"].setdefault(ref, 21.0)
         self.revision += 1
@@ -188,7 +304,7 @@ class Engine:
     def remove_zone(self, zone_id: str) -> None:
         if zone_id not in self.zones:
             raise ValidationError("unknown_zone")
-        if self.controls_allowed and self.controllers[zone_id].state.opened is not False:
+        if self.controls_allowed and not self.confirmed_closed(zone_id):
             raise ValidationError("disable_zone_before_delete")
         for mapping in (
             self.zones,
@@ -203,6 +319,9 @@ class Engine:
             self.valve_statistics,
         ):
             mapping.pop(zone_id, None)
+        self.exercise_due.pop(zone_id, None)
+        self.contact_since.pop(zone_id, None)
+        self.contact_sent.discard(zone_id)
         self.policy.remove_zone(zone_id)
         self._fault_lease_start.pop(zone_id, None)
         for rule in self.notifications.rules:
@@ -222,6 +341,7 @@ class Engine:
             "wall",
             "target",
             "humidity",
+            "contact_open",
             "wall_online",
             "actuator_online",
             "references",
@@ -239,7 +359,7 @@ class Engine:
                     if key == "target"
                     else finite(data[key], low, high, key)
                 )
-        for key in ("wall_online", "actuator_online"):
+        for key in ("wall_online", "actuator_online", "contact_open"):
             if key in data:
                 clean[key] = boolean(data[key], key)
         if "references" in data:
@@ -294,7 +414,6 @@ class Engine:
     def set_ventilation(self, zone_id, settings):
         if zone_id not in self.zones:
             raise ValidationError("unknown_zone")
-        from dataclasses import replace
 
         parsed = asdict(VentilationConfig.parse(settings))
         config = replace(self.zones[zone_id], ventilation=parsed)
@@ -308,6 +427,7 @@ class Engine:
         if now < self.now:
             raise ValidationError("time_must_be_monotonic")
         self.now = now
+        exercise_busy = any(c.state.exercise_until is not None for c in self.controllers.values())
         for zid, c in self.controllers.items():
             z, inp = c.config, self.inputs[zid]
             last_renewed = c.state.last_renewed
@@ -318,7 +438,11 @@ class Engine:
                 for ref in z.references
             ]
             if not self.paused and z.target_linked:
-                c.state.target = self.sync[zid].observe(inp.get("target"), now, online=wall_online)
+                reported = self.sync[zid].observe(inp.get("target"), now, online=wall_online)
+                c.state.target = max(z.min_target, min(z.max_target, reported))
+                if reported != c.state.target:
+                    self.sync[zid].target = c.state.target
+                    self.sync[zid].status = "target_limited"
             if not z.target_linked:
                 self.sync[zid].status = "local"
                 inp["target"] = c.state.target
@@ -337,17 +461,72 @@ class Engine:
                     )
                 for notice in detector.notices(now, z.ventilation):
                     self._ventilation_notice(zid, notice)
+            for battery in inp.get("batteries", []):
+                eid = battery["entity_id"]
+                if not battery["low"]:
+                    self.low_batteries.discard(eid)
+                elif eid not in self.low_batteries and self.notifications.enabled and not self.paused:
+                    self.low_batteries.add(eid)
+                    self._ventilation_notice(
+                        zid,
+                        {
+                            "issue": "battery_low",
+                            "rule": "battery_low",
+                            "entity_id": eid,
+                            "device": battery["name"],
+                            "severity": "info",
+                        },
+                    )
+            contact = bool(z.contacts) and inp.get("contact_open") is True
+            if contact:
+                elapsed = now - self.contact_since.setdefault(zid, now)
+                if (
+                    self.notifications.enabled
+                    and not self.paused
+                    and elapsed >= z.contact_delay
+                    and zid not in self.contact_sent
+                ):
+                    self.contact_sent.add(zid)
+                    self._ventilation_notice(
+                        zid,
+                        {
+                            "issue": "window_open",
+                            "rule": "window_open",
+                            "elapsed": elapsed,
+                            "severity": "info",
+                        },
+                    )
+            else:
+                self.contact_since.pop(zid, None)
+                self.contact_sent.discard(zid)
             if self.controls_allowed:
+                track = z.valve_protection and c.state.enabled and bool(inp.get("actuator_online"))
+                if not track or c.state.opened is not False:
+                    self.exercise_due.pop(zid, None)
+                elif zid not in self.exercise_due:
+                    self.exercise_due[zid] = now + EXERCISE_INTERVAL
+                due = not exercise_busy and zid in self.exercise_due and now >= self.exercise_due[zid]
                 state = c.evaluate(
                     now,
                     wall,
                     refs,
                     summer=self.summer,
+                    exercise_due=due,
+                    exercise_allowed=(not z.contacts or inp.get("contact_open") is False)
+                    and self.executions.get(zid, {}).get("status") != "error",
                     running=not self.paused,
                     actuator_available=bool(inp.get("actuator_online", False)),
                     local_timeout=bool(inp.get("local_timeout", True)),
+                    window_hold=contact and z.contact_pause,
+                    effective_target=self.effective_target(zid),
                     ventilation_hold=detector.snapshot(now, z.ventilation)["heating_paused"],
                 )
+                if state.exercise_until is not None:
+                    exercise_busy = True
+                if state.opened is not False:
+                    self.exercise_due.pop(zid, None)
+                elif track:
+                    self.exercise_due.setdefault(zid, now + EXERCISE_INTERVAL)
             else:
                 state = c.state
                 state.temperature = choose_temperature(z, wall, refs)
@@ -369,10 +548,14 @@ class Engine:
             sample = {
                 "time": now,
                 "temperature": state.temperature.value,
-                "target": state.target,
+                "target": self.effective_target(zid),
+                "filtered": state.filtered,
+                "blocked": state.blocked_seconds,
+                "airing": detector.active if z.ventilation["enabled"] else None,
+                "fault": state.temperature.value is None or not inp.get("actuator_online"),
                 "wall": inp.get("wall_reported", inp.get("wall")),
                 "humidity": inp.get("humidity") if z.humidity_sensor or wall_online else None,
-                "opened": state.opened
+                "opened": (state.opened and state.exercise_until is None)
                 if inp.get("actuator_online") and self.executions.get(zid, {}).get("status") != "error"
                 else None,
             }
@@ -433,7 +616,12 @@ class Engine:
         else:
             self._fault_lease_start.pop(zid, None)
         for message in self.policy.evaluate(
-            zid, issues, self.now, self.notifications, lease_started_at=self._fault_lease_start.get(zid)
+            zid,
+            issues,
+            self.now,
+            self.notifications,
+            lease_started_at=self._fault_lease_start.get(zid),
+            lease_seconds=self.zones[zid].lease_seconds,
         ):
             self.event(zid, "notification", message["severity"])
             self.events[0]["notification"] = message
@@ -450,11 +638,27 @@ class Engine:
         if seconds == 0:
             self.tick(self.now)
 
+    @property
+    def heat_demand(self):
+        if not self.controls_allowed:
+            return None
+        if self.summer or self.paused:
+            return False
+        return any(
+            c.state.enabled
+            and c.state.opened is True
+            and c.state.reason in ("heating", "minimum_on")
+            and self.inputs[zid].get("actuator_online")
+            and self.executions.get(zid, {}).get("status") != "error"
+            for zid, c in self.controllers.items()
+        )
+
     def snapshot(self) -> dict:
         return {
             "version": VERSION,
             "simulation": self.simulation,
             "hardware_writes": self.control,
+            "heat_demand": self.heat_demand,
             "controls_allowed": self.controls_allowed,
             "mode": "simulation" if self.simulation else "control" if self.control else "monitor",
             "configuration": self.export(),
@@ -467,12 +671,16 @@ class Engine:
                 {
                     "config": z.to_dict(),
                     "state": self.controllers[zid].snapshot(self.now),
+                    "effective_target": self.effective_target(zid),
+                    "exercise_in": max(0, self.exercise_due[zid] - self.now)
+                    if zid in self.exercise_due
+                    else None,
                     "sync": asdict(self.sync[zid]),
                     "execution": self.executions.get(zid),
                     "calibration": self.calibrations[zid].status if zid in self.calibrations else None,
                     "ventilation": self.ventilation_snapshot(zid),
                     "inputs": self.inputs[zid],
-                    "history": list(self.history[zid])[-240:],
+                    "history": list(self.history[zid])[-1441:] if self.simulation else [],
                 }
                 for zid, z in self.zones.items()
             ],

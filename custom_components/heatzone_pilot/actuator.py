@@ -62,13 +62,15 @@ class ActuatorRouter:
         relay = state.state == "on"
         return ActuatorReading(relay, relay if config.polarity == "NC" else not relay, None, False)
 
-    async def set_valve(self, config, opened):
+    async def set_valve(self, config, opened, *, exercise=False):
         if not self.enabled:
             raise DeviceError("hardware_writes_locked")
         self._validate(config)
         if not isinstance(opened, bool):
             raise DeviceError("invalid_valve_command")
         if self.capabilities(config)["backend"] == "shelly_rpc":
+            if exercise:
+                return await self.protocol.set_valve(config, opened, exercise=True)
             return await self.protocol.set_valve(config, opened)
         # A successful service call is not yet an observed output state.
         # Only publish confirmation after the native HA entity reports it.

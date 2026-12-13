@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "HeatZone Pilot",
-        "description": "Start with an empty installation. Simulation uses virtual devices only. Monitoring reads existing ST1820 entities from the official Shelly integration and suitable Home Assistant switch actuators. Active control switches the assigned valves and synchronizes wall setpoints and offsets. Simulation never accesses devices.",
+        "description": "Start with an empty installation. Simulation uses virtual temperatures and actuators and can read selected live window contacts. Monitoring reads existing devices. Active control operates assigned valves and can synchronize thermostat targets and offsets.",
         "data": {
           "mode": "Operating mode"
         },
@@ -36,6 +36,9 @@
   },
   "entity": {
     "binary_sensor": {
+      "heat_demand": {
+        "name": "HeatZone Pilot Central heat demand"
+      },
       "problem": {
         "name": "Problem"
       },
@@ -47,6 +50,9 @@
       }
     },
     "sensor": {
+      "effective_target": {
+        "name": "Effective target"
+      },
       "filtered": {
         "name": "Smoothed control temperature"
       },

@@ -6,6 +6,16 @@
 
 The interface supports English and German. Public documentation, contribution forms, and release descriptions are maintained in English.
 
+## New in [0.5.0b1](docs/releases/0.5.0b1.md)
+
+- Optional valve exercise opens an idle valve for five minutes after 14 days closed, year-round. The central heat demand binary sensor excludes these movements.
+- Optional window contacts can remind you after 10 minutes. A separate switch enables heating pauses. Linked battery sensors warn at 20% or when a low-battery flag turns on.
+- Vacation can cap the target for the entire installation or one existing group. Frost mode replaces the target in one enabled zone. Both modes are optional.
+- Overview shows humidity, primary reading age, heating time, daily starts, a 24-hour chart, direct target controls and a diagnostic explanation.
+- History includes a second zone for comparison, filtering and fault overlays, calendar days, clickable lines, wheel and pinch zoom, statistics and CSV export.
+- Copy a zone or export and preview settings for import into an empty installation. Test saved notification destinations directly.
+- See [setup and testing](docs/COMFORT.md) for mode priorities, defaults and limitations.
+
 ## Features
 
 - An empty, five-step setup wizard with dynamic zones and optional floor/group names.
@@ -25,7 +35,7 @@ History offers a larger chart, optional shape-preserving soft lines, +/− time 
 
 | Mode | Behavior |
 | --- | --- |
-| Simulation (default) | Virtual readings and outputs; no device access or real push notifications |
+| Simulation (default) | Virtual temperatures and outputs, optional live window contact readings, no real push notifications |
 | Monitoring | Read existing devices without writing to them |
 | Active control | Control assigned actuators, synchronize setpoints, and adjust the ST1820 device offset |
 
@@ -79,7 +89,7 @@ Opening and renewal use the same relay state with `toggle_after`; renewal does n
 
 ## Validation status
 
-Version 0.4.0b4 passed **269 distinct automated tests** and four additional isolated HA Core system scenarios (startup and restart on each tested Core version). These cover domain logic, emulated device RPC, HA adapters, frontend behavior, and the installed ZIP through real HTTP/WebSocket/Recorder interfaces. [GitHub Actions](https://github.com/Dayrusher/ha-heatzone-pilot/actions) provides the published validation results, including HACS and Hassfest.
+Version 0.5.0b1 passed **309 distinct automated tests** and four additional isolated HA Core system scenarios (startup and restart on each tested Core version). These cover domain logic, emulated device RPC, HA adapters, frontend behavior, and the installed ZIP through real HTTP/WebSocket/Recorder interfaces. [GitHub Actions](https://github.com/Dayrusher/ha-heatzone-pilot/actions) provides the published validation results, including HACS and Hassfest.
 
 Short real Gen4 timer/reboot tests and ST1820 KVS checks are documented separately. The user confirmed relay switching, bidirectional setpoints, and ST1820 offset/display operation, and accepted the 24-hour timer item. Real HA and 1PM Gen3 software restarts and subsequent timer renewal were checked on 2 December without a thermal actuator. Humidity history uses the existing recorded sensor; no extra hardware is required. This is a public beta with a [specific hardware test plan](docs/HARDWARE-TESTPLAN.md), not a claim that every installation, firmware, or newer HA version has been validated.
 
@@ -110,8 +120,8 @@ For isolated Core tests, also install `home-assistant-frontend==20261028.8` and 
 
 ```sh
 python tools/package_release.py --output build
-python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.4.0b4-Integration.zip --config hzp-system-test --report build/core-initial.json
-python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.4.0b4-Integration.zip --config hzp-system-test --phase restart --report build/core-restart.json
+python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.5.0b1-Integration.zip --config hzp-system-test --report build/core-initial.json
+python tests_system/run_ha_system.py --package build/HeatZone-Pilot-0.5.0b1-Integration.zip --config hzp-system-test --phase restart --report build/core-restart.json
 ```
 
 The first phase needs an unused `hzp-system-*` directory; restart uses the same directory. The server binds only to `127.0.0.1:7183` and stops after the scenario. The real Shelly stack and external discovery are not started. The Windows test launcher is not a claim of supported production HA installation on Windows. Packaging excludes internal notes, personal configuration, downloaded dependencies, runtimes, and caches.
